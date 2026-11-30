@@ -1,1 +1,1 @@
-workspace-mcp[disk]==2.6.0
+workspace-mcp[disk]==2.8.0
