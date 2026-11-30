@@ -2,7 +2,7 @@
 ARG BUILD_FROM=ghcr.io/home-assistant/base:3.23
 
 # Pinned upstream commit; bumped by .github/workflows/upstream-update-whatsapp-mcp-extended.yaml
-ARG WHATSAPP_MCP_REF=be73e8c0f0875a3a470457c19e0fbd3449329ab5
+ARG WHATSAPP_MCP_REF=14ac32c43c59956b593c3c8837019a63defcc8b5
 
 # ---------- stage 1: fetch upstream source at the pinned commit ----------
 FROM alpine:3.23 AS source
