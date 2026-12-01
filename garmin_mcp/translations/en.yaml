@@ -1,0 +1,88 @@
+configuration:
+  garmin:
+    name: Garmin Connect
+    description: Login tokens. The app never asks for your Garmin password.
+    fields:
+      tokens_json:
+        name: Pasted garmin_tokens.json
+        description: >-
+          Paste the full contents of garmin_tokens.json written by
+          garmin-mcp-auth (see the Documentation tab). Written to
+          /data/garminconnect only when this value changes, so a token the
+          server has since refreshed is not rolled back on restart. A changed
+          value also empties the cache. Leave blank to manage
+          /data/garminconnect yourself.
+  mcp:
+    name: MCP server
+    description: Network settings for the MCP HTTP endpoint (port 8000 in the container, /mcp).
+    fields:
+      host:
+        name: Bind address
+        description: Address to listen on inside the container. 0.0.0.0 is needed for the host port mapping to work.
+      http_token:
+        name: Bearer token
+        description: >-
+          If set, every request must send "Authorization: Bearer <token>".
+          Strongly recommended: without it anyone who can reach the port can
+          read your Garmin data.
+      stateless_http:
+        name: Stateless HTTP
+        description: >-
+          Serve each request without an MCP session. Avoids "Session not
+          found" errors after idle periods in clients such as claude.ai
+          connectors. No tool here needs sessions.
+  tools:
+    name: Tools
+    description: Which upstream tools are registered.
+    fields:
+      read_only:
+        name: Read-only
+        description: >-
+          Only register tools upstream marks as read-only. Turning this off
+          enables tools that create, change or delete data in your Garmin
+          account.
+      profile:
+        name: Tool profile
+        description: >-
+          Narrow the tools to one area to save the assistant's context
+          (all = about 110 read-only tools). Combined with Read-only, the
+          result is the profile's read-only tools.
+  cache:
+    name: Response cache
+    description: On-disk cache of Garmin responses in /data/cache.
+    fields:
+      enabled:
+        name: Enabled
+        description: Cache Garmin responses on disk.
+      max_mb:
+        name: Size cap (MB)
+        description: Least-recently-used entries are removed above this size.
+      settle_days:
+        name: Settle days
+        description: >-
+          A date this many days old or older is treated as history and cached
+          for "History TTL". More recent dates can still change (late watch
+          sync, sleep re-scored) and get "Recent TTL".
+      history_ttl_days:
+        name: History TTL (days)
+        description: How long to keep responses for settled dates.
+      activity_ttl_days:
+        name: Activity TTL (days)
+        description: >-
+          How long to keep per-activity responses (splits, laps, HR zones,
+          weather). FIT file downloads are kept until evicted by the size cap.
+      recent_ttl_seconds:
+        name: Recent TTL (seconds)
+        description: How long to keep everything else (today, recent days, lists). 0 disables this tier.
+      clear_on_start:
+        name: Clear on start
+        description: Empty the cache when the app starts. Turn off again afterwards.
+  advanced:
+    name: Advanced
+    description: Diagnostics.
+    fields:
+      debug_logging:
+        name: Debug logging
+        description: Log each cache hit and miss with its arguments. Leave off for normal use.
+network:
+  8000/tcp: MCP HTTP endpoint (/mcp)

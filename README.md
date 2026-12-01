@@ -37,6 +37,14 @@ _Self-hosted RustDesk server app (hbbs + hbbr) for Home Assistant._
 
 Upstream: [rustdesk/rustdesk-server](https://github.com/rustdesk/rustdesk-server)
 
+### [Garmin MCP](./garmin_mcp)
+
+![Supports amd64 Architecture][amd64-shield]
+
+_Read-only Garmin Connect MCP server with an on-disk response cache, on Garmin's current login._
+
+Upstream: [Taxuspt/garmin_mcp](https://github.com/Taxuspt/garmin_mcp) on [python-garminconnect](https://github.com/cyberjunky/python-garminconnect)
+
 ### [Garmy MCP](./garmy_mcp)
 
 ![Supports amd64 Architecture][amd64-shield]
