@@ -59,6 +59,16 @@ jobs:
                   return f"{upstream}-ha{int(m.group(1)) + 1}"
               return f"{upstream}-ha1"
 
+          def add_changelog_entry(path, version, lines):
+              """Prepend '## <version>' to CHANGELOG.md so HA shows what changed."""
+              text = path.read_text(encoding='utf-8') if path.exists() else ''
+              if re.search(rf'^## {re.escape(version)}\s*$', text, flags=re.MULTILINE):
+                  return
+              entry = f"## {version}\n\n" + "".join(f"- {line}\n" for line in lines) + "\n"
+              m = re.search(r'^## ', text, flags=re.MULTILINE)
+              idx = m.start() if m else len(text)
+              path.write_text(text[:idx] + entry + text[idx:], encoding='utf-8')
+
           latest = get_json("https://pypi.org/pypi/workspace-mcp/json")["info"]["version"]
 
           req = root / "google_workspace_mcp" / "requirements.txt"
@@ -78,6 +88,14 @@ jobs:
                   config,
                   r'^version:\s+"[^"]+"$',
                   f'version: "{next_version}"'
+              )
+
+              add_changelog_entry(
+                  root / "google_workspace_mcp" / "CHANGELOG.md",
+                  next_version,
+                  [
+                      f"Updated upstream `workspace-mcp` from {current_upstream} to {latest}. Release notes: https://github.com/taylorwilsdon/google_workspace_mcp/releases",
+                  ],
               )
 
               summary = (
@@ -128,7 +146,7 @@ jobs:
             exit 0
           fi
 
-          allowed_regex='^google_workspace_mcp/(requirements\.txt|config\.yaml)$'
+          allowed_regex='^google_workspace_mcp/(requirements\.txt|config\.yaml|CHANGELOG\.md)$'
           disallowed=""
 
           while IFS= read -r file; do
