@@ -1,0 +1,54 @@
+# https://developers.home-assistant.io/docs/apps/configuration#app-configuration
+name: My Garmin MCP
+version: "0.1.0-ha1"
+slug: garmin_mcp
+description: Read-only Garmin Connect MCP server with an on-disk response cache.
+url: "https://github.com/Taxuspt/garmin_mcp"
+arch:
+  - amd64
+init: false
+apparmor: false
+ports:
+  8000/tcp: 8010
+ports_description:
+  8000/tcp: MCP HTTP endpoint (/mcp)
+options:
+  garmin:
+    tokens_json: ""
+  mcp:
+    host: "0.0.0.0"
+    http_token: ""
+    stateless_http: true
+  tools:
+    read_only: true
+    profile: "all"
+  cache:
+    enabled: true
+    max_mb: 1024
+    settle_days: 3
+    history_ttl_days: 90
+    activity_ttl_days: 30
+    recent_ttl_seconds: 300
+    clear_on_start: false
+  advanced:
+    debug_logging: false
+schema:
+  garmin:
+    tokens_json: "password?"
+  mcp:
+    host: "str"
+    http_token: "password?"
+    stateless_http: "bool"
+  tools:
+    read_only: "bool"
+    profile: "list(all|minimal|health|activities|training|workouts|nutrition)"
+  cache:
+    enabled: "bool"
+    max_mb: "int(16,20480)"
+    settle_days: "int(1,30)"
+    history_ttl_days: "int(1,3650)"
+    activity_ttl_days: "int(1,3650)"
+    recent_ttl_seconds: "int(0,86400)"
+    clear_on_start: "bool"
+  advanced:
+    debug_logging: "bool"

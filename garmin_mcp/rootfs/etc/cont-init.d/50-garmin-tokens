@@ -1,0 +1,86 @@
+#!/usr/bin/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Write garmin_tokens.json from the pasted config value.
+#
+# The app is headless and cannot answer Garmin's MFA prompt, so login happens
+# once elsewhere (`garmin-mcp-auth`), and the resulting garmin_tokens.json is
+# pasted into garmin.tokens_json.
+#
+# garminconnect refreshes the DI access token itself and rewrites the file in
+# the token store, so the pasted value is only written when it changes (a new
+# login). Otherwise every restart would roll the file back to the pasted,
+# possibly stale, token. A new login also empties the response cache, in case
+# it belongs to a different Garmin account.
+# ==============================================================================
+
+set -euo pipefail
+
+if bashio::config.true 'advanced.debug_logging'; then
+    bashio::log.level "debug"
+fi
+
+tokens_dir="/data/garminconnect"
+fingerprint_file="/data/.tokens_seeded.sha256"
+cache_dir="/data/cache"
+
+mkdir -p "${tokens_dir}"
+chmod 700 "${tokens_dir}"
+
+if ! bashio::config.has_value 'garmin.tokens_json'; then
+    if [[ -f "${tokens_dir}/garmin_tokens.json" ]]; then
+        bashio::log.debug "garmin.tokens_json is blank; using existing ${tokens_dir}/garmin_tokens.json."
+    else
+        bashio::log.warning "No Garmin tokens: paste garmin_tokens.json into garmin.tokens_json (see the Documentation tab)."
+    fi
+    exit 0
+fi
+
+tokens_raw="$(bashio::config 'garmin.tokens_json')"
+new_hash="$(printf '%s' "${tokens_raw}" | sha256sum | cut -d' ' -f1)"
+old_hash=""
+[[ -f "${fingerprint_file}" ]] && old_hash="$(cat "${fingerprint_file}")"
+
+if [[ "${new_hash}" == "${old_hash}" && -f "${tokens_dir}/garmin_tokens.json" ]]; then
+    bashio::log.debug "garmin.tokens_json unchanged; keeping the (possibly refreshed) token file."
+    exit 0
+fi
+
+bashio::log.info "garmin.tokens_json is new or changed; writing ${tokens_dir}/garmin_tokens.json."
+
+GARMIN_TOKENS_RAW="${tokens_raw}" GARMIN_TOKENS_FILE="${tokens_dir}/garmin_tokens.json" python3 <<'EOF'
+import json
+import os
+import sys
+from pathlib import Path
+
+raw = os.environ["GARMIN_TOKENS_RAW"].strip()
+path = Path(os.environ["GARMIN_TOKENS_FILE"])
+
+try:
+    data = json.loads(raw)
+except json.JSONDecodeError as exc:
+    sys.exit(f"ERROR: garmin.tokens_json is not valid JSON: {exc}")
+if not isinstance(data, dict):
+    sys.exit("ERROR: garmin.tokens_json must be a JSON object (the contents of garmin_tokens.json).")
+if "oauth_token" in data and "oauth_token_secret" in data:
+    sys.exit(
+        "ERROR: that is an old garth oauth1_token.json, which garminconnect 0.3+ cannot use. "
+        "Run garmin-mcp-auth and paste the garmin_tokens.json it writes."
+    )
+if not data.get("di_refresh_token"):
+    sys.exit("ERROR: garmin.tokens_json has no di_refresh_token; paste the whole garmin_tokens.json.")
+
+tmp = path.with_suffix(".tmp")
+tmp.write_text(json.dumps(data))
+tmp.chmod(0o600)
+tmp.replace(path)
+EOF
+
+printf '%s' "${new_hash}" > "${fingerprint_file}"
+chmod 600 "${fingerprint_file}"
+
+if [[ -n "${old_hash}" && -d "${cache_dir}" ]]; then
+    bashio::log.info "New Garmin login: emptying the response cache."
+    rm -rf "${cache_dir}"
+fi
