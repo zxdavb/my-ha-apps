@@ -1,3 +1,23 @@
+## 2.8.0-ha1
+
+- Updated upstream `workspace-mcp` from 2.6.0 to 2.8.0. Release notes: https://github.com/taylorwilsdon/google_workspace_mcp/releases
+
+## 2.6.0-ha1
+
+- Updated upstream `workspace-mcp` from 2.5.0 to 2.6.0. Release notes: https://github.com/taylorwilsdon/google_workspace_mcp/releases
+
+## 2.5.0-ha1
+
+- Updated upstream `workspace-mcp` from 2.4.0 to 2.5.0. Release notes: https://github.com/taylorwilsdon/google_workspace_mcp/releases
+
+## 2.4.0-ha1
+
+- Updated upstream `workspace-mcp` from 2.3.0 to 2.4.0. Release notes: https://github.com/taylorwilsdon/google_workspace_mcp/releases
+
+## 2.3.0-ha1
+
+- Updated upstream `workspace-mcp` from 2.2.1 to 2.3.0. Release notes: https://github.com/taylorwilsdon/google_workspace_mcp/releases
+
 ## 2.2.1-ha1
 
 - Updated upstream `workspace-mcp` from 1.21.2 to 2.2.1 (FastMCP 4, MCP Python SDK v2).

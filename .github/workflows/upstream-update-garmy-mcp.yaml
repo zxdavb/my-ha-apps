@@ -63,6 +63,16 @@ jobs:
                   return f"{upstream}-ha{int(m.group(1)) + 1}"
               return f"{upstream}-ha1"
 
+          def add_changelog_entry(path, version, lines):
+              """Prepend '## <version>' to CHANGELOG.md so HA shows what changed."""
+              text = path.read_text(encoding='utf-8') if path.exists() else ''
+              if re.search(rf'^## {re.escape(version)}\s*$', text, flags=re.MULTILINE):
+                  return
+              entry = f"## {version}\n\n" + "".join(f"- {line}\n" for line in lines) + "\n"
+              m = re.search(r'^## ', text, flags=re.MULTILINE)
+              idx = m.start() if m else len(text)
+              path.write_text(text[:idx] + entry + text[idx:], encoding='utf-8')
+
           latest_commit = get_json("https://api.github.com/repos/zxdavb/garmy/commits/master")["sha"]
           latest_version = get_text("https://raw.githubusercontent.com/zxdavb/garmy/master/pyproject.toml")
 
@@ -90,12 +100,20 @@ jobs:
                   f'version: "{next_version}"'
               )
 
+              add_changelog_entry(
+                  root / "garmy_mcp" / "CHANGELOG.md",
+                  next_version,
+                  [
+                      f"Updated upstream garmy to {upstream_version} (commit {current_commit[:12]} -> {latest_commit[:12]}): https://github.com/zxdavb/garmy/compare/{current_commit}...{latest_commit}",
+                  ],
+              )
+
               summary = (
-                  f"- garmy_mcp upstream commit: {current_commit[:12]} -> {latest_commit[:12]}\\n"
-                  f"- app version: {current_version} -> {next_version}\\n"
+                  f"- garmy_mcp upstream commit: {current_commit[:12]} -> {latest_commit[:12]}\n"
+                  f"- app version: {current_version} -> {next_version}\n"
               )
           else:
-              summary = "No updates available.\\n"
+              summary = "No updates available.\n"
 
           pathlib.Path('/tmp/upstream-update-summary.txt').write_text(summary, encoding='utf-8')
           print(summary)
@@ -138,7 +156,7 @@ jobs:
             exit 0
           fi
 
-          allowed_regex='^garmy_mcp/(Dockerfile|config\.yaml)$'
+          allowed_regex='^garmy_mcp/(Dockerfile|config\.yaml|CHANGELOG\.md)$'
           disallowed=""
 
           while IFS= read -r file; do

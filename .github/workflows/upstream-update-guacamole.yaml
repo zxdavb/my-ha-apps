@@ -59,6 +59,16 @@ jobs:
                   return f"{upstream}-ha{int(m.group(1)) + 1}"
               return f"{upstream}-ha1"
 
+          def add_changelog_entry(path, version, lines):
+              """Prepend '## <version>' to CHANGELOG.md so HA shows what changed."""
+              text = path.read_text(encoding='utf-8') if path.exists() else ''
+              if re.search(rf'^## {re.escape(version)}\s*$', text, flags=re.MULTILINE):
+                  return
+              entry = f"## {version}\n\n" + "".join(f"- {line}\n" for line in lines) + "\n"
+              m = re.search(r'^## ', text, flags=re.MULTILINE)
+              idx = m.start() if m else len(text)
+              path.write_text(text[:idx] + entry + text[idx:], encoding='utf-8')
+
           tags = get_json(
               "https://hub.docker.com/v2/repositories/abesnier/guacamole/tags?page_size=100"
           )
@@ -90,6 +100,14 @@ jobs:
                   config,
                   r'^version:\s+"[^"]+"$',
                   f'version: "{next_version}"'
+              )
+
+              add_changelog_entry(
+                  root / "guacamole" / "CHANGELOG.md",
+                  next_version,
+                  [
+                      f"Updated upstream image `abesnier/guacamole` from {current_upstream} to {latest}.",
+                  ],
               )
 
               summary = (
@@ -140,7 +158,7 @@ jobs:
             exit 0
           fi
 
-          allowed_regex='^guacamole/config\.yaml$'
+          allowed_regex='^guacamole/(config\.yaml|CHANGELOG\.md)$'
           disallowed=""
 
           while IFS= read -r file; do

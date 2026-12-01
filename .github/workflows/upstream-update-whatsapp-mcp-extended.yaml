@@ -64,6 +64,16 @@ jobs:
                   return f"{upstream}-ha{int(m.group(1)) + 1}"
               return f"{upstream}-ha1"
 
+          def add_changelog_entry(path, version, lines):
+              """Prepend '## <version>' to CHANGELOG.md so HA shows what changed."""
+              text = path.read_text(encoding='utf-8') if path.exists() else ''
+              if re.search(rf'^## {re.escape(version)}\s*$', text, flags=re.MULTILINE):
+                  return
+              entry = f"## {version}\n\n" + "".join(f"- {line}\n" for line in lines) + "\n"
+              m = re.search(r'^## ', text, flags=re.MULTILINE)
+              idx = m.start() if m else len(text)
+              path.write_text(text[:idx] + entry + text[idx:], encoding='utf-8')
+
           latest_commit = get_json(f"https://api.github.com/repos/{repo}/commits/main")["sha"]
           pyproject = get_text(
               f"https://raw.githubusercontent.com/{repo}/{latest_commit}/whatsapp-mcp-server/pyproject.toml"
@@ -91,6 +101,14 @@ jobs:
                   config,
                   r'^version:\s+"[^"]+"$',
                   f'version: "{next_version}"'
+              )
+
+              add_changelog_entry(
+                  root / "whatsapp_mcp_extended" / "CHANGELOG.md",
+                  next_version,
+                  [
+                      f"Updated upstream whatsapp-mcp-extended to {upstream_version} (commit {current_commit[:12]} -> {latest_commit[:12]}): https://github.com/{repo}/compare/{current_commit}...{latest_commit}",
+                  ],
               )
 
               summary = (
@@ -171,7 +189,7 @@ jobs:
             exit 0
           fi
 
-          allowed_regex='^whatsapp_mcp_extended/(Dockerfile|config\.yaml)$'
+          allowed_regex='^whatsapp_mcp_extended/(Dockerfile|config\.yaml|CHANGELOG\.md)$'
           disallowed=""
 
           while IFS= read -r file; do

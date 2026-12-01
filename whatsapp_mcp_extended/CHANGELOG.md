@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-ha7
+
+- Updated upstream whatsapp-mcp-extended to 0.4.0 (commit be73e8c0f087 -> 14ac32c43c59): https://github.com/FelixIsaac/whatsapp-mcp-extended/compare/be73e8c0f0875a3a470457c19e0fbd3449329ab5...14ac32c43c59956b593c3c8837019a63defcc8b5
+
 ## 0.4.0-ha6
 
 - Rename the app's display name from "My WhatsApp MCP Extended" to "My WhatsApp MCP". The slug (`whatsapp_mcp_extended`), hostname, options and paired session are unchanged.
