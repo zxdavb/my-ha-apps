@@ -22,6 +22,21 @@ export GARMIN_MCP_FIT_BACKFILL GARMIN_MCP_FIT_BACKFILL_SECONDS GARMIN_MCP_DEBUG
 
 if bashio::config.has_value 'mcp.http_token'; then
     GARMIN_MCP_HTTP_TOKEN="$(bashio::config 'mcp.http_token')"
+else
+    # No token yet: create one and save it in the app's options, where the
+    # Configuration tab shows it (eye icon). The token itself is never logged.
+    GARMIN_MCP_HTTP_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+    options="$(jq --arg token "${GARMIN_MCP_HTTP_TOKEN}" '{options: (.mcp.http_token = $token)}' /data/options.json)"
+    if bashio::api.supervisor POST /addons/self/options "${options}" > /dev/null; then
+        # bashio caches the options it read; drop them so a restart of this service sees the saved token
+        bashio::cache.flush_all
+        bashio::log.notice "Created a bearer token for the MCP server: see mcp.http_token in the Configuration tab."
+    else
+        bashio::log.warning "Could not save a new bearer token: the MCP server runs WITHOUT authentication until mcp.http_token is set."
+        GARMIN_MCP_HTTP_TOKEN=""
+    fi
+fi
+if [ -n "${GARMIN_MCP_HTTP_TOKEN}" ]; then
     export GARMIN_MCP_HTTP_TOKEN
 fi
 if bashio::config.has_value 'mcp.personal_api_key'; then
