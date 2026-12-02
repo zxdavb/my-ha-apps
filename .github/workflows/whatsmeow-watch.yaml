@@ -2,9 +2,12 @@ name: whatsmeow watch - whatsapp_mcp
 
 # whatsmeow (the WhatsApp library inside the bridge) has no releases, and
 # WhatsApp retires old client versions every few weeks ("Client outdated
-# (405)"). This opens - or refreshes - one issue when whatsmeow has moved
-# past the version our patch pins, and notes when upstream
-# (FelixIsaac/whatsapp-mcp-extended) has caught up so the patch can go.
+# (405)"). When whatsmeow has moved past the version our patch pins, this
+# regenerates patches/0001 against the latest whatsmeow, checks that 0002 and
+# 0003 still apply, builds and tests the bridge, and opens - or refreshes - one
+# PR (never auto-merged: whatsmeow is the WhatsApp client itself). If that
+# fails, or upstream (FelixIsaac/whatsapp-mcp-extended) has caught up so the
+# patch can go, it opens - or refreshes - one issue instead.
 
 on:
   schedule:
@@ -12,8 +15,9 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   issues: write
+  pull-requests: write
 
 concurrency:
   group: whatsmeow-watch
@@ -118,11 +122,123 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"stale={'true' if stale else 'false'}\n")
               out.write(f"upstream_caught_up={'true' if upstream_caught_up else 'false'}\n")
+              out.write(f"ours={ours}\nlatest={latest}\nref={ref}\nbehind={behind}\n")
+              go = re.search(r"^FROM golang:([0-9.]+)", dockerfile, re.M)
+              out.write(f"go_version={go.group(1) if go else 'stable'}\n")
           print("\n".join(lines))
           PY
 
+      - name: Set up Go
+        if: steps.compare.outputs.stale == 'true'
+        uses: actions/setup-go@v6
+        with:
+          # The Go the image builds the bridge with (FROM golang:<version>-alpine)
+          go-version: ${{ steps.compare.outputs.go_version }}
+          cache: false
+
+      - name: Regenerate the whatsmeow patch, build and test the bridge
+        if: steps.compare.outputs.stale == 'true'
+        id: regen
+        env:
+          REF: ${{ steps.compare.outputs.ref }}
+          OURS: ${{ steps.compare.outputs.ours }}
+          LATEST: ${{ steps.compare.outputs.latest }}
+          BEHIND: ${{ steps.compare.outputs.behind }}
+        run: |
+          app="${GITHUB_WORKSPACE}/whatsapp_mcp"
+          src="${RUNNER_TEMP}/src"
+          log="${RUNNER_TEMP}/regen.log"
+          fail() {
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            {
+              echo ""
+              echo "**Automatic update failed: $1.** Last lines of the log:"
+              echo ""
+              echo '```'
+              tail -n 40 "${log}"
+              echo '```'
+            } >> /tmp/whatsmeow-issue.md
+            exit 0
+          }
+
+          git init -q "${src}"
+          git -C "${src}" fetch -q --depth 1 https://github.com/FelixIsaac/whatsapp-mcp-extended.git "${REF}"
+          git -C "${src}" checkout -q FETCH_HEAD
+          cd "${src}"
+          git apply "${app}/patches/0001-bridge-update-whatsmeow.patch" > "${log}" 2>&1 \
+            || fail "the current whatsmeow patch no longer applies"
+          (cd whatsapp-bridge && go get "go.mau.fi/whatsmeow@${LATEST}" && go mod tidy) >> "${log}" 2>&1 \
+            || fail "go get / go mod tidy failed"
+          git diff FETCH_HEAD -- whatsapp-bridge > "${RUNNER_TEMP}/0001.patch"
+
+          for p in "${app}"/patches/0*.patch; do
+            case "${p##*/}" in 0001-*) continue ;; esac
+            git apply "${p}" >> "${log}" 2>&1 || fail "\`${p##*/}\` no longer applies on top"
+          done
+          cp -r "${app}/bridge-overlay/." whatsapp-bridge/
+          (cd whatsapp-bridge && CGO_ENABLED=1 go build ./... && CGO_ENABLED=1 go vet ./... \
+            && CGO_ENABLED=1 go test ./...) >> "${log}" 2>&1 \
+            || fail "the bridge no longer builds or its tests fail; the API changes need porting by hand"
+
+          cd "${GITHUB_WORKSPACE}"
+          cp "${RUNNER_TEMP}/0001.patch" whatsapp_mcp/patches/0001-bridge-update-whatsmeow.patch
+
+          python3 <<'PY'
+          import os
+          import pathlib
+          import re
+
+          ours, latest, behind = os.environ["OURS"], os.environ["LATEST"], os.environ["BEHIND"]
+          o, l = ours.rsplit("-", 1)[-1], latest.rsplit("-", 1)[-1]
+          ts = latest.split("-")[1]
+          day = f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}"
+
+          config = pathlib.Path("whatsapp_mcp/config.yaml")
+          text = config.read_text(encoding="utf-8")
+          current = re.search(r'^version:\s+"([^"]+)"$', text, re.M).group(1)
+          m = re.match(r"^(.*)-ha(\d+)$", current)
+          version = f"{m.group(1)}-ha{int(m.group(2)) + 1}" if m else f"{current}-ha1"
+          config.write_text(re.sub(r'^version:\s+"[^"]+"$', f'version: "{version}"', text, flags=re.M),
+                            encoding="utf-8")
+
+          changelog = pathlib.Path("whatsapp_mcp/CHANGELOG.md")
+          text = changelog.read_text(encoding="utf-8")
+          entry = (f"## {version}\n\n- Updated whatsmeow (the WhatsApp library inside the bridge) to {l} ({day}),"
+                   f" {behind} commits on from {o}: https://github.com/tulir/whatsmeow/compare/{o}...{l}\n\n")
+          i = text.index("## ") if "## " in text else len(text)
+          changelog.write_text(text[:i] + entry + text[i:], encoding="utf-8")
+
+          body = pathlib.Path("/tmp/whatsmeow-issue.md").read_text(encoding="utf-8")
+          pathlib.Path("/tmp/whatsmeow-pr.md").write_text(
+              f"Updates whatsmeow from `{o}` to `{l}` ({day}); app version {current} -> {version}.\n\n"
+              "Done by the whatsmeow watch workflow: `patches/0001` regenerated against the new whatsmeow,"
+              " the other patches still apply, and the bridge builds, vets and passes `go test ./...` (cgo).\n\n"
+              "Not auto-merged. Check the compare link for anything that changes behaviour, then merge"
+              " and update the app in Home Assistant.\n\n---\n\n" + body,
+              encoding="utf-8",
+          )
+          print(f"version={version}")
+          PY
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Open or refresh pull request
+        if: steps.regen.outputs.ok == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: chore/whatsmeow-update
+          commit-message: "chore(whatsapp_mcp): update whatsmeow to ${{ steps.compare.outputs.latest }}"
+          title: "chore(whatsapp_mcp): update whatsmeow"
+          body-path: /tmp/whatsmeow-pr.md
+          add-paths: |
+            whatsapp_mcp/patches/0001-bridge-update-whatsmeow.patch
+            whatsapp_mcp/config.yaml
+            whatsapp_mcp/CHANGELOG.md
+          labels: |
+            dependencies
+            automated pr
+
       - name: Open or refresh issue
-        if: steps.compare.outputs.stale == 'true' || steps.compare.outputs.upstream_caught_up == 'true'
+        if: (steps.compare.outputs.stale == 'true' && steps.regen.outputs.ok != 'true') || steps.compare.outputs.upstream_caught_up == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TITLE: "whatsapp_mcp: whatsmeow update available"

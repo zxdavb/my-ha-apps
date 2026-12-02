@@ -44,10 +44,15 @@ when `advanced.debug_logging` is on.
 
 ### Regenerating after a whatsmeow bump
 
+`.github/workflows/whatsmeow-watch.yaml` does this every Monday: when whatsmeow
+has moved on, it regenerates this patch, checks that the other patches still
+apply, builds and tests the bridge, and opens (or refreshes) a PR. If any step
+fails it opens an issue instead, and the patch has to be updated by hand:
+
 ```bash
 git clone https://github.com/FelixIsaac/whatsapp-mcp-extended.git && cd whatsapp-mcp-extended
 git checkout <WHATSAPP_MCP_REF>
-git apply ../patches/0001-bridge-update-whatsmeow.patch  # then commit, so 0002 can be regenerated separately
-cd whatsapp-bridge && go get go.mau.fi/whatsmeow@latest && go mod tidy && go build ./... && go test ./...
-cd .. && git diff -- whatsapp-bridge > ../patches/0001-bridge-update-whatsmeow.patch
+git apply ../patches/0001-bridge-update-whatsmeow.patch
+cd whatsapp-bridge && go get go.mau.fi/whatsmeow@latest && go mod tidy && CGO_ENABLED=1 go build ./... && CGO_ENABLED=1 go test ./...
+cd .. && git diff <WHATSAPP_MCP_REF> -- whatsapp-bridge > ../patches/0001-bridge-update-whatsmeow.patch
 ```
