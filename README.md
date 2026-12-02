@@ -13,6 +13,14 @@ Workflow source note: when syncing CI workflows, use `zxdavb/my-ha-apps` as the 
 
 This repository contains the following apps
 
+### [My Garmin Connect](./garmin_mcp)
+
+![Supports amd64 Architecture][amd64-shield]
+
+_cyberjunky's Garmin Connect app (your Garmin history in a local database) plus a read-only MCP server for AI assistants; activity FIT files come from Garmin's official Personal API._
+
+Upstream: [cyberjunky/home-assistant-apps — app-garminconnect](https://github.com/cyberjunky/home-assistant-apps/tree/main/app-garminconnect)
+
 ### [Google Workspace MCP](./google_workspace_mcp)
 
 ![Supports amd64 Architecture][amd64-shield]

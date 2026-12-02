@@ -1,0 +1,4 @@
+# The MCP server's own dependencies (the Garmin Connect app's are in its requirements.txt).
+mcp>=1.28.1,<2
+fitparse==1.2.0
+requests>=2.32

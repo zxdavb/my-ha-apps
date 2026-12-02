@@ -1,0 +1,33 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Garmin MCP server: reads the Garmin Connect app's database (read-only) and
+# fetches activity FIT files from Garmin's official Personal API.
+# ==============================================================================
+
+TIMEZONE=$(curl -s -H "Authorization: Bearer ${SUPERVISOR_TOKEN}" http://supervisor/info 2>/dev/null \
+    | python3 -c "import json,sys; print(json.load(sys.stdin).get('data',{}).get('timezone','UTC'))" 2>/dev/null || echo "UTC")
+export TZ="${TIMEZONE}"
+
+bool() {
+    if bashio::config.true "$1"; then echo "true"; else echo "false"; fi
+}
+
+export GARMIN_DATA_DIR="/data"
+export GARMIN_MCP_PORT="8020"
+GARMIN_MCP_FIT_BACKFILL="$(bool 'mcp.fit_backfill')"
+GARMIN_MCP_FIT_BACKFILL_SECONDS="$(bashio::config 'mcp.fit_backfill_interval_seconds')"
+GARMIN_MCP_DEBUG="$(bool 'mcp.debug_logging')"
+export GARMIN_MCP_FIT_BACKFILL GARMIN_MCP_FIT_BACKFILL_SECONDS GARMIN_MCP_DEBUG
+
+if bashio::config.has_value 'mcp.http_token'; then
+    GARMIN_MCP_HTTP_TOKEN="$(bashio::config 'mcp.http_token')"
+    export GARMIN_MCP_HTTP_TOKEN
+fi
+if bashio::config.has_value 'mcp.personal_api_key'; then
+    GARMIN_PERSONAL_API_KEY="$(bashio::config 'mcp.personal_api_key')"
+    export GARMIN_PERSONAL_API_KEY
+fi
+
+export PYTHONPATH="/opt/garmin_mcp"
+exec python3 -m garmin_mcp_server
