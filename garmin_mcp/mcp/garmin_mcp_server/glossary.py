@@ -106,6 +106,28 @@ METRICS: dict[str, tuple[str, str]] = {
     "bp_systolic": ("Blood pressure, systolic", "mmHg"),
     "bp_diastolic": ("Blood pressure, diastolic", "mmHg"),
     "bp_pulse": ("Pulse at blood-pressure reading", "bpm"),
+    # Performance data set. The app stores these as Garmin's own field names (numeric_fields in
+    # datasets.py), and neither it nor python-garminconnect documents them: the descriptions say only
+    # what the names and Garmin's feature names establish, and the scale is not confirmed.
+    "running_economy.score": (
+        "Running economy: Garmin's score for how efficiently you run (needs a watch and chest strap that"
+        " support it). Scale, and whether higher is better, not confirmed from the data", "score (scale unconfirmed)"),
+    "cycling_ability.aerobicEndurance": (
+        "Cycling ability: aerobic endurance rating, from Garmin's power-based cycling ability (power meter"
+        " needed). Scale not confirmed from the data", "score (scale unconfirmed)"),
+    "cycling_ability.aerobicCapacity": (
+        "Cycling ability: aerobic capacity rating (see aerobicEndurance). Scale not confirmed from the data",
+        "score (scale unconfirmed)"),
+    "cycling_ability.anaerobicCapacity": (
+        "Cycling ability: anaerobic capacity rating (see aerobicEndurance). Scale not confirmed from the data",
+        "score (scale unconfirmed)"),
+}
+
+# Other fields of the performance data sets, named <set>.<Garmin field>
+_PREFIXES = {
+    "running_economy.": "Running economy",
+    "cycling_ability.": "Cycling ability",
+    "critical_swim_speed.": "Critical swim speed",
 }
 
 _SUFFIX_UNITS = (
@@ -125,6 +147,11 @@ def describe(metric: str) -> dict[str, str]:
     if metric in METRICS:
         text, unit = METRICS[metric]
         return {"description": text, "unit": unit}
+    for prefix, name in _PREFIXES.items():
+        if metric.startswith(prefix):
+            field = metric[len(prefix):]
+            return {"description": f"{name}: Garmin's field '{field}' (meaning and unit not confirmed from the data)",
+                    "unit": ""}
     unit = next((u for suffix, u in _SUFFIX_UNITS if metric.endswith(suffix)), "")
     if metric.startswith("kcal_"):
         unit = "kcal"

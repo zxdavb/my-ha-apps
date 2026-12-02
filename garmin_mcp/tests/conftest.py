@@ -77,9 +77,9 @@ def db_path(tmp_path) -> Path:
     activity = {"activityId": 111, "hrTimeInZone_1": 600, "hrTimeInZone_2": 1200, "avgPower": 250}
     db.execute(
         "INSERT INTO activities (id, start_ts, start_local, day, type, name, distance_m, duration_s, avg_hr,"
-        " avg_speed, calories, training_load, location, has_track, body) VALUES"
+        " avg_speed, calories, training_load, aerobic_te, anaerobic_te, location, has_track, body) VALUES"
         " (111, 1767254400, '2026-01-01 08:00:00', '2026-01-01', 'running', 'Morning Run', 10000, 3000, 150,"
-        " 3.33, 700.4, 120, 'Bristol', 1, ?)", (pack(activity),))
+        " 3.33, 700.4, 120, 3.5999999046325684, 2.4000000953674316, 'Bristol', 1, ?)", (pack(activity),))
     db.execute(
         "INSERT INTO activities (id, start_ts, start_local, day, type, name, distance_m, duration_s, has_track, body)"
         " VALUES (222, 1767340800, '2026-01-02 18:00:00', '2026-01-02', 'strength_training', 'Gym', 0, 2400, 0, NULL)")
@@ -89,7 +89,8 @@ def db_path(tmp_path) -> Path:
         "details": {"metricDescriptors": [{"key": "directHeartRate", "metricsIndex": 0},
                                           {"key": "sumDuration", "metricsIndex": 1}],
                     "activityDetailMetrics": [{"metrics": [140 + i % 10, i * 10]} for i in range(100)]},
-        "weather": {"temp": 8, "windSpeed": 12, "ignored": 1},
+        "weather": {"temp": 55, "apparentTemp": 55, "dewPoint": 54, "relativeHumidity": 94, "windSpeed": 10,
+                    "windDirectionCompassPoint": "sw", "weatherTypeDTO": {"desc": "Mist"}, "ignored": 1},
     }
     db.execute("INSERT INTO activity_details VALUES (111, 0, ?)", (pack(details),))
     sets = {"sets": {"exerciseSets": [{"setType": "ACTIVE", "repetitionCount": 8, "weight": 60000,
@@ -98,10 +99,19 @@ def db_path(tmp_path) -> Path:
     db.execute("INSERT INTO tracks VALUES (111, 0, ?)", (json.dumps([[51.45 + i / 1000, -2.58, 10] for i in range(100)]),))
     db.execute("INSERT INTO intraday VALUES ('hr', '2026-01-01', ?)", (json.dumps([[0, 55], [5, 54], [725, 90]]),))
     night = {"start": 1767222000, "end": 1767250800, "offset_min": 0,
-             "stages": [[0, 30, "light"], [30, 90, "deep"]], "hr": [[0, 55], [60, 50]], "restless": 3}
+             "stages": [[0, 30, "light"], [30, 90, "deep"]], "restless": 3,
+             # About every minute, as Garmin sends them
+             "hr": [[m, 50 + m % 4] for m in range(480)], "spo2": [[m, 95] for m in range(480)]}
     db.execute("INSERT INTO intraday VALUES ('sleep', '2026-01-01', ?)", (json.dumps(night),))
     db.execute("INSERT INTO events VALUES ('weight', '1', 1767254400, '2026-01-01', ?)", (json.dumps({"weight": 76800}),))
     db.execute("INSERT INTO snapshots VALUES ('gear', 0, ?)", (pack([{"displayName": "Shoes"}]),))
+    zones = [
+        {"sport": "DEFAULT", "zone1Floor": 100, "zone2Floor": 120, "zone3Floor": 140, "zone4Floor": 160,
+         "zone5Floor": 175, "maxHeartRateUsed": 190},
+        {"sport": "RUNNING", "zone1Floor": 104, "zone2Floor": 124, "zone3Floor": 144, "zone4Floor": 164,
+         "zone5Floor": 178, "maxHeartRateUsed": 192},
+    ]
+    db.execute("INSERT INTO snapshots VALUES ('heart_rate_zones', 0, ?)", (pack(zones),))
     db.execute("INSERT INTO raw VALUES ('sleep', '2026-01-01_2026-01-28', 0, ?)", (pack([{"calendarDate": "2026-01-01"}]),))
     db.execute("INSERT INTO progress VALUES ('sleep', '2025-01-01', 1, ?, NULL, 10)", (int(time.time()) - 600,))
     db.execute("INSERT INTO coverage VALUES ('sleep', '2026-01-02')")

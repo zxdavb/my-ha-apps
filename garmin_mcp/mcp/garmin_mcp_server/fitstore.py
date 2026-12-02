@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import json
 import logging
 import sqlite3
 import threading
@@ -212,43 +213,72 @@ def _clean(value: Any) -> Any:
     return value
 
 
-def _message_dict(message) -> dict:
+def _empty(value: Any) -> bool:
+    return value is None or (isinstance(value, list) and all(v is None for v in value))
+
+
+def _message_dict(message, units: dict[str, str]) -> dict:
+    """A FIT message's fields, without empty values; each field's unit goes once into `units`."""
     out = {}
     for field in message:
         if field.name.startswith(_SKIP_FIELDS) or field.value is None:
             continue
         value = _clean(field.value)
-        if value is None:
+        if _empty(value):
             continue
-        out[field.name] = value if not field.units else {"value": value, "unit": field.units}
+        out[field.name] = value
+        if field.units:
+            units.setdefault(field.name, field.units)
+    # Newer devices write speeds and altitudes twice (avg_speed and enhanced_avg_speed): keep one
+    for name in [k for k in out if f"enhanced_{k}" in out and out[f"enhanced_{k}"] == out[k]]:
+        del out[name]
     return out
 
 
+# The lap fields shown unless include_laps asks for every field
+_LAP_SUMMARY = ("start_time", "total_elapsed_time", "total_timer_time", "total_distance", "avg_heart_rate",
+                "max_heart_rate", "enhanced_avg_speed", "avg_speed", "avg_power", "normalized_power", "avg_cadence",
+                "avg_running_cadence", "total_ascent", "intensity", "lap_trigger")
+
+
 def summarize(path: Path, include_records: bool = False, max_records: int = 500,
-              record_fields: list[str] | None = None) -> dict:
-    """What a FIT file holds: sessions, laps, device, the fields recorded, optionally thinned records."""
+              record_fields: list[str] | None = None, include_laps: bool = False,
+              include_events: bool = False) -> dict:
+    """What a FIT file holds: sessions, laps, device, the fields recorded, optionally thinned records.
+
+    Values are plain numbers; their units are listed once, in `units`. Laps come as a short
+    summary unless include_laps, and events only as a count unless include_events.
+    """
     from fitparse import FitFile
 
     if path.suffix.lower() != ".fit":
         return {"file": path.name, "bytes": path.stat().st_size,
                 "note": f"Garmin's original file is {path.suffix} (not FIT); it was kept but is not parsed here."}
     fit = FitFile(str(path))
+    units: dict[str, str] = {}
     result: dict[str, Any] = {"file": path.name, "bytes": path.stat().st_size}
     for name in ("file_id", "device_info", "sport", "session", "lap", "hrv", "event", "workout", "zones_target",
                  "user_profile", "time_in_zone"):
-        messages = [_message_dict(m) for m in fit.get_messages(name)]
+        messages = [_message_dict(m, units) for m in fit.get_messages(name)]
+        messages = [m for m in messages if m]
         if not messages:
             continue
         if name == "device_info":
             messages = [m for m in messages if m.get("manufacturer") or m.get("product_name")][:10]
-        if name == "event":
-            messages = messages[:100]
         if name == "hrv":
             # Beat-to-beat intervals: give the count, not thousands of numbers
-            result["hrv_beat_intervals"] = sum(len(m.get("time", {}).get("value", []) if isinstance(m.get("time"), dict)
-                                                    else m.get("time") or []) for m in messages)
+            result["hrv_beat_intervals"] = sum(len(m.get("time") or []) if isinstance(m.get("time"), list) else 1
+                                               for m in messages)
             continue
-        result[name if name not in ("session", "lap") else name + "s"] = messages
+        if name == "event" and not include_events:
+            result["events"] = {"count": len(messages), "note": "include_events=true lists them"}
+            continue
+        if name == "lap" and not include_laps:
+            messages = [{k: m[k] for k in _LAP_SUMMARY if k in m} for m in messages]
+            result["laps_note"] = "main fields only; include_laps=true gives every field"
+        if name == "event":
+            messages = messages[:100]
+        result[{"session": "sessions", "lap": "laps", "event": "events"}.get(name, name)] = messages
     records = list(fit.get_messages("record"))
     fields = sorted({f.name for r in records[:200] for f in r if f.value is not None and not f.name.startswith("unknown_")})
     result["records"] = {"count": len(records), "fields": fields}
@@ -263,8 +293,16 @@ def summarize(path: Path, include_records: bool = False, max_records: int = 500,
                     continue
                 if wanted and field.name not in wanted and field.name != "timestamp":
                     continue
-                row[field.name] = _clean(field.value)
+                value = _clean(field.value)
+                if _empty(value):
+                    continue
+                row[field.name] = value
+                if field.units:
+                    units.setdefault(field.name, field.units)
             sampled.append(row)
         result["records"]["every_nth"] = step
         result["records"]["rows"] = sampled
+    # Only the units of fields that are in this answer
+    shown = json.dumps({k: v for k, v in result.items() if k != "records"}) + json.dumps(result["records"].get("rows", [])[:1])
+    result["units"] = {k: v for k, v in sorted(units.items()) if f'"{k}"' in shown}
     return result
