@@ -1,0 +1,178 @@
+name: Upstream Update - garmin_mcp
+
+on:
+  schedule:
+    - cron: "15 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-update-garmin-mcp
+  cancel-in-progress: true
+
+jobs:
+  update:
+    name: Check app-garminconnect upstream commit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6.0.2
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Find the latest app-garminconnect commit
+        id: updater
+        run: |
+          python3 <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import urllib.request
+
+          repo = "cyberjunky/home-assistant-apps"
+          dockerfile = pathlib.Path("garmin_mcp/Dockerfile")
+
+          def get(url):
+              with urllib.request.urlopen(url, timeout=30) as resp:
+                  return resp.read().decode("utf-8")
+
+          # Only commits that touch the app's folder matter
+          latest = json.loads(get(f"https://api.github.com/repos/{repo}/commits?path=app-garminconnect&per_page=1"))[0]["sha"]
+          current = re.search(r"^ARG GARMIN_CONNECT_REF=(\S+)$", dockerfile.read_text(), re.M).group(1)
+          upstream_version = re.search(
+              r"^version:\s*\"?([^\"\s]+)\"?$",
+              get(f"https://raw.githubusercontent.com/{repo}/{latest}/app-garminconnect/config.yaml"), re.M,
+          ).group(1)
+          config = pathlib.Path("garmin_mcp/config.yaml").read_text()
+          current_version = re.search(r"^version:\s*\"?([^\"\s]+)\"?$", config, re.M).group(1)
+          m = re.match(rf"^{re.escape(upstream_version)}-ha(\d+)$", current_version)
+          next_version = f"{upstream_version}-ha{int(m.group(1)) + 1}" if m else f"{upstream_version}-ha1"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"changed={'true' if latest != current else 'false'}\n")
+              out.write(f"current={current}\nlatest={latest}\n")
+              out.write(f"current_version={current_version}\nnext_version={next_version}\n")
+              out.write(f"upstream_version={upstream_version}\n")
+          PY
+
+      - name: Update the Dockerfile, config and translations
+        if: steps.updater.outputs.changed == 'true'
+        env:
+          CURRENT: ${{ steps.updater.outputs.current }}
+          LATEST: ${{ steps.updater.outputs.latest }}
+          CURRENT_VERSION: ${{ steps.updater.outputs.current_version }}
+          NEXT_VERSION: ${{ steps.updater.outputs.next_version }}
+          UPSTREAM_VERSION: ${{ steps.updater.outputs.upstream_version }}
+        run: |
+          src="${RUNNER_TEMP}/upstream"
+          git init -q "${src}"
+          git -C "${src}" fetch -q --depth 1 https://github.com/cyberjunky/home-assistant-apps.git "${LATEST}"
+          git -C "${src}" checkout -q FETCH_HEAD
+          echo "GARMIN_APP_SRC=${src}/app-garminconnect" >> "$GITHUB_ENV"
+
+          sed -i "s/^ARG GARMIN_CONNECT_REF=.*/ARG GARMIN_CONNECT_REF=${LATEST}/" garmin_mcp/Dockerfile
+          pip install --quiet pyyaml
+          python3 garmin_mcp/upstream.py "${src}/app-garminconnect" --version "${NEXT_VERSION}"
+
+          compare="https://github.com/cyberjunky/home-assistant-apps/compare/${CURRENT}...${LATEST}"
+          python3 - <<PY
+          import pathlib, re
+          path = pathlib.Path("garmin_mcp/CHANGELOG.md")
+          text = path.read_text()
+          entry = ("## ${NEXT_VERSION}\n\n- Updated the Garmin Connect app to ${UPSTREAM_VERSION}"
+                   " (commit ${CURRENT:0:12} -> ${LATEST:0:12}): ${compare}\n\n")
+          m = re.search(r"^## ", text, re.M)
+          i = m.start() if m else len(text)
+          path.write_text(text[:i] + entry + text[i:])
+          PY
+
+          {
+            echo "- app-garminconnect commit: ${CURRENT:0:12} -> ${LATEST:0:12} (${UPSTREAM_VERSION})"
+            echo "- app version: ${CURRENT_VERSION} -> ${NEXT_VERSION}"
+            echo "- compare: ${compare}"
+            echo "- check the upstream changes to src/database.py: the MCP server reads that schema"
+          } > /tmp/upstream-update-summary.txt
+
+      - name: Run the MCP tests against the new schema
+        if: steps.updater.outputs.changed == 'true'
+        id: tests
+        run: |
+          pip install --quiet -r garmin_mcp/mcp/requirements.txt pytest
+          if python3 -m pytest -q garmin_mcp/tests; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            echo "- MCP tests pass against the new schema" >> /tmp/upstream-update-summary.txt
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "- **MCP tests fail against the new schema**: fix before merging" >> /tmp/upstream-update-summary.txt
+          fi
+
+      - name: Show update summary
+        if: steps.updater.outputs.changed == 'true'
+        run: cat /tmp/upstream-update-summary.txt
+
+      - name: Create pull request
+        if: steps.updater.outputs.changed == 'true'
+        id: cpr
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: chore/upstream-garmin-mcp-updates
+          commit-message: "chore(garmin_mcp): update upstream Garmin Connect app"
+          title: "chore(garmin_mcp): update upstream Garmin Connect app"
+          body-path: /tmp/upstream-update-summary.txt
+          labels: |
+            dependencies
+            automated pr
+
+      - name: Validate PR safety for auto-merge
+        if: steps.updater.outputs.changed == 'true' && steps.cpr.outputs.pull-request-number != ''
+        id: safety
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pr_number="${{ steps.cpr.outputs.pull-request-number }}"
+          author="$(gh pr view "$pr_number" --json author -q '.author.login')"
+
+          if [ "${{ steps.tests.outputs.ok }}" != "true" ]; then
+            echo "safe=false" >> "$GITHUB_OUTPUT"
+            echo "Refusing auto-merge: the MCP tests fail"
+            exit 0
+          fi
+
+          if [ "$author" != "app/github-actions" ] && [ "$author" != "github-actions[bot]" ]; then
+            echo "safe=false" >> "$GITHUB_OUTPUT"
+            echo "Refusing auto-merge: PR author is $author"
+            exit 0
+          fi
+
+          allowed_regex='^garmin_mcp/(Dockerfile|config\.yaml|CHANGELOG\.md|translations/en\.yaml)$'
+          disallowed=""
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            if ! echo "$file" | grep -Eq "$allowed_regex"; then
+              disallowed="$disallowed $file"
+            fi
+          done < <(gh pr view "$pr_number" --json files -q '.files[].path')
+
+          if [ -n "$disallowed" ]; then
+            echo "safe=false" >> "$GITHUB_OUTPUT"
+            echo "Refusing auto-merge: PR includes disallowed file(s):$disallowed"
+            exit 0
+          fi
+
+          echo "safe=true" >> "$GITHUB_OUTPUT"
+
+      - name: Enable PR auto-merge
+        if: steps.updater.outputs.changed == 'true' && steps.safety.outputs.safe == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh pr merge "${{ steps.cpr.outputs.pull-request-number }}" --auto --squash; then
+            echo "Auto-merge could not be enabled. Ensure repository auto-merge is enabled and branch protections are configured."
+          fi

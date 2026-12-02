@@ -1,0 +1,10 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# The MCP server stopped. s6 restarts it; the Garmin Connect app keeps running.
+# Arguments: ${1} = exit code (256 when killed by a signal), ${2} = signal
+# ==============================================================================
+if [[ "${1:-0}" -ne 0 ]] && [[ "${1:-0}" -ne 256 ]]; then
+    bashio::log.warning "Garmin MCP server exited with code ${1}; restarting it"
+    sleep 5
+fi
