@@ -4,28 +4,34 @@
   "overrideCommand": false,
   "remoteUser": "vscode",
   "appPort": ["7123:8123", "7357:4357"],
-  "postCreateCommand": "sudo apt-get install -y gh",
+  "postCreateCommand": "bash scripts/devcontainer-post-create.sh && gh auth setup-git",
   "postStartCommand": "bash devcontainer_bootstrap",
   "runArgs": ["-e", "GIT_EDITOR=code --wait", "--privileged"],
   "workspaceFolder": "/mnt/supervisor/addons/local/${localWorkspaceFolderBasename}",
   "workspaceMount": "source=${localWorkspaceFolder},target=${containerWorkspaceFolder},type=bind,consistency=cached",
   "containerEnv": {
     "WORKSPACE_DIRECTORY": "${containerWorkspaceFolder}",
-    "SUPERVISOR_CHANNEL": "beta"
+    "SUPERVISOR_CHANNEL": "beta",
+    "CLAUDE_CONFIG_DIR": "/home/vscode/.claude-config"
+  },
+  "remoteEnv": {
+    "PATH": "/home/vscode/.local/bin:${containerEnv:PATH}",
+    "GH_TOKEN": "${localEnv:GH_TOKEN}"
   },
   "customizations": {
     "vscode": {
       "extensions": [
-        "timonwong.shellcheck",
-        "esbenp.prettier-vscode",
-        "streetsidesoftware.code-spell-checker",
-        "anthropic.claude-code",
-        "ms-azuretools.vscode-docker",
-        "redhat.vscode-yaml",
-        "github.vscode-github-actions",
-        "ms-python.python",
-        "ms-python.vscode-pylance",
+        "charliermarsh.ruff",
         "davidanson.vscode-markdownlint",
+        "esbenp.prettier-vscode",
+        "exiasr.hadolint",
+        "github.vscode-github-actions",
+        "github.vscode-pull-request-github",
+        "ms-azuretools.vscode-containers",
+        "ms-python.python",
+        "redhat.vscode-yaml",
+        "streetsidesoftware.code-spell-checker",
+        "timonwong.shellcheck",
         "yzhang.markdown-all-in-one"
       ],
       "settings": {
@@ -38,7 +44,29 @@
         "editor.formatOnPaste": false,
         "editor.formatOnSave": true,
         "editor.formatOnType": true,
-        "files.trimTrailingWhitespace": true
+        "files.trimTrailingWhitespace": true,
+        "python.defaultInterpreterPath": "/home/vscode/.local/bin/python3",
+        "[python]": {
+          "editor.defaultFormatter": "charliermarsh.ruff",
+          "editor.codeActionsOnSave": {
+            "source.organizeImports.ruff": "explicit"
+          }
+        },
+        "[json]": {
+          "editor.defaultFormatter": "esbenp.prettier-vscode"
+        },
+        "[jsonc]": {
+          "editor.defaultFormatter": "esbenp.prettier-vscode"
+        },
+        "[yaml]": {
+          "editor.defaultFormatter": "esbenp.prettier-vscode"
+        },
+        "[markdown]": {
+          "editor.defaultFormatter": "esbenp.prettier-vscode",
+          "editor.formatOnSave": false,
+          "editor.formatOnType": false
+        },
+        "hadolint.hadolintPath": "/home/vscode/.local/bin/hadolint"
       }
     }
   },
@@ -46,6 +74,7 @@
     "type=volume,target=/var/lib/docker",
     "type=volume,target=/var/lib/containerd",
     "type=volume,target=/mnt/supervisor",
-    "type=tmpfs,target=/tmp"
+    "type=tmpfs,target=/tmp",
+    "source=claude-config,target=/home/vscode/.claude-config,type=volume"
   ]
 }
