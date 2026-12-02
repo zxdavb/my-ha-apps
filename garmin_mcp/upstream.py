@@ -23,11 +23,12 @@ OVERLAY = {
     "url": "https://github.com/zxdavb/my-ha-apps/tree/main/garmin_mcp",
     "arch": ["amd64"],
     "ports": {"8020/tcp": 8020},
-    "ports_description": {"8020/tcp": "MCP HTTP endpoint (/mcp); set mcp.http_token before publishing"},
+    "ports_description": {"8020/tcp": "MCP HTTP endpoint (/mcp), bearer token in mcp.http_token"},
     # Activity files can always be fetched again; keep them out of Home Assistant backups
     "backup_exclude": ["mcp/fit", "mcp/fit/*"],
 }
-DATASET_DEFAULTS = {"sleep_detail": True, "intraday_more": True}
+# Every data set on by default (the MCP tools can use them all), except these, which only some people use
+DATASETS_OFF = {"nutrition", "menstrual", "golf"}
 MCP_OPTIONS = {
     "http_token": "",
     "personal_api_key": "",
@@ -45,9 +46,9 @@ MCP_SCHEMA = {
 MCP_TRANSLATION = {
     "name": "MCP server",
     "description": (
-        "The read-only MCP server for AI assistants, on port 8020 at /mcp. http_token: if set, every request must"
-        " send 'Authorization: Bearer <token>' (strongly recommended; without it anyone who can reach the port can"
-        " read your Garmin data). personal_api_key: your Garmin Connect Personal API key (Garmin Connect > Settings >"
+        "The read-only MCP server for AI assistants, on port 8020 at /mcp. http_token: every request must send"
+        " 'Authorization: Bearer <token>'. Created on first start (click the eye icon to see it); clear it and restart"
+        " the app for a new one. personal_api_key: your Garmin Connect Personal API key (Garmin Connect > Settings >"
         " Personal API Key), used only to fetch activity FIT files; without it FIT files are unavailable and"
         " everything else still works. fit_backfill: slowly download every activity's FIT file in the background,"
         " one every fit_backfill_interval_seconds. debug_logging: more detail in the log."
@@ -79,7 +80,9 @@ def main() -> int:
     config.update(OVERLAY)
     config["version"] = args.version
     config["description"] = config["description"].rstrip(".") + ". Adds a read-only MCP server for AI assistants."
-    config.setdefault("options", {}).setdefault("datasets", {}).update(DATASET_DEFAULTS)
+    datasets = config.setdefault("options", {}).setdefault("datasets", {})
+    for name in datasets:
+        datasets[name] = name not in DATASETS_OFF
     config["options"]["mcp"] = MCP_OPTIONS
     config.setdefault("schema", {})["mcp"] = MCP_SCHEMA
 

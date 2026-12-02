@@ -16,7 +16,7 @@ homeassistant_api: true
 ports:
   8020/tcp: 8020
 ports_description:
-  8020/tcp: MCP HTTP endpoint (/mcp); set mcp.http_token before publishing
+  8020/tcp: MCP HTTP endpoint (/mcp), bearer token in mcp.http_token
 backup_exclude:
 - mcp/fit
 - mcp/fit/*
@@ -35,14 +35,14 @@ options:
     body: true
     intraday: true
     records: true
-    health_monitor: false
-    performance: false
+    health_monitor: true
+    performance: true
     nutrition: false
     menstrual: false
     golf: false
     sleep_detail: true
     intraday_more: true
-    planning: false
+    planning: true
   log_level: info
   mcp:
     http_token: ''
