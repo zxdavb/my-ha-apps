@@ -1,4 +1,4 @@
-name: whatsmeow watch - whatsapp_mcp_extended
+name: whatsmeow watch - whatsapp_mcp
 
 # whatsmeow (the WhatsApp library inside the bridge) has no releases, and
 # WhatsApp retires old client versions every few weeks ("Client outdated
@@ -37,7 +37,7 @@ jobs:
           import re
           import urllib.request
 
-          app = pathlib.Path("whatsapp_mcp_extended")
+          app = pathlib.Path("whatsapp_mcp")
 
           def get(url, accept_json=True):
               req = urllib.request.Request(url, headers={"User-Agent": "whatsmeow-watch"})
@@ -87,9 +87,9 @@ jobs:
 
           stale = commit_of(ours) != commit_of(latest)
           lines = [
-              "whatsmeow has moved past the version that `whatsapp_mcp_extended` builds with."
+              "whatsmeow has moved past the version that `whatsapp_mcp` builds with."
               if stale else
-              "`whatsapp_mcp_extended` builds with the latest whatsmeow.",
+              "`whatsapp_mcp` builds with the latest whatsmeow.",
               "",
               "| | whatsmeow | date |",
               "| --- | --- | --- |",
@@ -105,7 +105,7 @@ jobs:
               "not urgent unless the app log shows `Client outdated (405)` or other connection errors.",
               "",
               "To update, follow *Regenerating after a whatsmeow bump* in",
-              "`whatsapp_mcp_extended/patches/README.md`, then bump the app version.",
+              "`whatsapp_mcp/patches/README.md`, then bump the app version.",
           ]
           if upstream_caught_up:
               lines += [
@@ -125,7 +125,7 @@ jobs:
         if: steps.compare.outputs.stale == 'true' || steps.compare.outputs.upstream_caught_up == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TITLE: "whatsapp_mcp_extended: whatsmeow update available"
+          TITLE: "whatsapp_mcp: whatsmeow update available"
         run: |
           number="$(gh issue list --state open --search "in:title \"${TITLE}\"" --json number,title \
             -q ".[] | select(.title == env.TITLE) | .number" | head -n1)"
