@@ -30,12 +30,12 @@ configuration:
     description: How much detail the app writes to its log.
   mcp:
     name: MCP server
-    description: 'The read-only MCP server for AI assistants, on port 8020 at /mcp. http_token: if set,
-      every request must send ''Authorization: Bearer <token>'' (strongly recommended; without it anyone
-      who can reach the port can read your Garmin data). personal_api_key: your Garmin Connect Personal
+    description: 'The read-only MCP server for AI assistants, on port 8020 at /mcp. http_token: every
+      request must send ''Authorization: Bearer <token>''. Created on first start (click the eye icon
+      to see it); clear it and restart the app for a new one. personal_api_key: your Garmin Connect Personal
       API key (Garmin Connect > Settings > Personal API Key), used only to fetch activity FIT files; without
       it FIT files are unavailable and everything else still works. fit_backfill: slowly download every
       activity''s FIT file in the background, one every fit_backfill_interval_seconds. debug_logging:
       more detail in the log.'
 network:
-  8020/tcp: MCP HTTP endpoint (/mcp); set mcp.http_token before publishing
+  8020/tcp: MCP HTTP endpoint (/mcp), bearer token in mcp.http_token

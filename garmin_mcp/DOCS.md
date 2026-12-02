@@ -21,7 +21,13 @@ Garmin Connect app (cyberjunky, unchanged)    MCP server (this app's addition)
 ## Setup
 
 1. **Sign in:** start the app, open **Garmin** in the sidebar and sign in. MFA is supported. The history import then runs in the background, newest first. A long history takes hours to days to complete.
-2. **Bearer token (`mcp.http_token`):** set a long random value. Without it, anyone who can reach port 8020 can read your Garmin data.
+2. **Bearer token (`mcp.http_token`):** nothing to do. On first start the app creates a random token and saves it here. To see it, open the **Configuration** tab and click the eye icon next to `http_token`. To use your own, paste a long random value; to replace it, clear the field and restart the app. To make one yourself:
+
+   ```bash
+   openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
+   # or
+   python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
 3. **Personal API key (`mcp.personal_api_key`), optional:** paste your Garmin Connect Personal API key, from Garmin Connect → Settings → Personal API Key. It is only used to fetch FIT files; without it everything else still works. Keys last 30–365 days, and Garmin emails about a week before yours expires.
 4. **Connect your AI client** to `http://<home-assistant-host>:8020/mcp`, sending `Authorization: Bearer <your token>`.
 
@@ -47,11 +53,11 @@ Every tool is read-only. The SQL tool only lets a query read: anything else is r
 
 ## Options
 
-The Garmin Connect app's own options (update interval, history, data sets, log level) are as upstream, except that `sleep_detail` and `intraday_more` are on by default here, because the MCP tools use them.
+The Garmin Connect app's own options (update interval, history, data sets, log level) are as upstream, except that every data set is on by default here, because the MCP tools can use them all. The exceptions are `nutrition`, `menstrual` and `golf`, which only some people use. A data set Garmin has nothing for simply stays empty.
 
 | Option | Default | |
 |---|---|---|
-| `mcp.http_token` | empty | Bearer token for the MCP endpoint. Strongly recommended. |
+| `mcp.http_token` | created on first start | Bearer token for the MCP endpoint. Cleared, a new one is created at the next start. |
 | `mcp.personal_api_key` | empty | Garmin Personal API key, for FIT files. |
 | `mcp.fit_backfill` | `true` | Download every activity's FIT file in the background. |
 | `mcp.fit_backfill_interval_seconds` | `120` | One file per this many seconds. After a Garmin rate limit (HTTP 429) the backfill waits an hour; if the key is refused, it waits 6 hours. |
