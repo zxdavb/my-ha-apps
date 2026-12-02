@@ -1,8 +1,8 @@
-name: Upstream Update - garmy_mcp
+name: Upstream Update - whatsapp_mcp
 
 on:
   schedule:
-    - cron: "30 6 * * 1"
+    - cron: "45 6 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -10,18 +10,18 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: upstream-update-garmy-mcp
+  group: upstream-update-whatsapp-mcp-extended
   cancel-in-progress: true
 
 jobs:
   update:
-    name: Check garmy fork upstream commit
+    name: Check whatsapp-mcp-extended upstream commit
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v6.0.2
 
-      - name: Update Garmy MCP from upstream
+      - name: Update WhatsApp MCP Extended from upstream
         id: updater
         run: |
           python3 <<'PY'
@@ -31,6 +31,7 @@ jobs:
           import urllib.request
 
           root = pathlib.Path('.')
+          repo = "FelixIsaac/whatsapp-mcp-extended"
 
           def get_json(url):
               with urllib.request.urlopen(url, timeout=30) as resp:
@@ -73,25 +74,27 @@ jobs:
               idx = m.start() if m else len(text)
               path.write_text(text[:idx] + entry + text[idx:], encoding='utf-8')
 
-          latest_commit = get_json("https://api.github.com/repos/zxdavb/garmy/commits/master")["sha"]
-          latest_version = get_text("https://raw.githubusercontent.com/zxdavb/garmy/master/pyproject.toml")
+          latest_commit = get_json(f"https://api.github.com/repos/{repo}/commits/main")["sha"]
+          pyproject = get_text(
+              f"https://raw.githubusercontent.com/{repo}/{latest_commit}/whatsapp-mcp-server/pyproject.toml"
+          )
 
-          version_match = re.search(r'^version\s*=\s*"([^"]+)"$', latest_version, flags=re.MULTILINE)
+          version_match = re.search(r'^version\s*=\s*"([^"]+)"$', pyproject, flags=re.MULTILINE)
           if not version_match:
-              raise RuntimeError("Could not parse garmy version from pyproject.toml")
+              raise RuntimeError("Could not parse version from whatsapp-mcp-server/pyproject.toml")
           upstream_version = version_match.group(1)
 
-          dockerfile = root / "garmy_mcp" / "Dockerfile"
-          current_commit = read_first(dockerfile, r'^ARG GARMY_REF=([^\s]+)$')
+          dockerfile = root / "whatsapp_mcp" / "Dockerfile"
+          current_commit = read_first(dockerfile, r'^ARG WHATSAPP_MCP_REF=([^\s]+)$')
 
           if current_commit != latest_commit:
               replace_one(
                   dockerfile,
-                  r'^ARG GARMY_REF=[^\s]+$',
-                  f'ARG GARMY_REF={latest_commit}'
+                  r'^ARG WHATSAPP_MCP_REF=[^\s]+$',
+                  f'ARG WHATSAPP_MCP_REF={latest_commit}'
               )
 
-              config = root / "garmy_mcp" / "config.yaml"
+              config = root / "whatsapp_mcp" / "config.yaml"
               current_version = read_first(config, r'^version:\s+"([^"]+)"$')
               next_version = version_for_upstream(current_version, upstream_version)
               replace_one(
@@ -101,16 +104,17 @@ jobs:
               )
 
               add_changelog_entry(
-                  root / "garmy_mcp" / "CHANGELOG.md",
+                  root / "whatsapp_mcp" / "CHANGELOG.md",
                   next_version,
                   [
-                      f"Updated upstream garmy to {upstream_version} (commit {current_commit[:12]} -> {latest_commit[:12]}): https://github.com/zxdavb/garmy/compare/{current_commit}...{latest_commit}",
+                      f"Updated upstream whatsapp-mcp-extended to {upstream_version} (commit {current_commit[:12]} -> {latest_commit[:12]}): https://github.com/{repo}/compare/{current_commit}...{latest_commit}",
                   ],
               )
 
               summary = (
-                  f"- garmy_mcp upstream commit: {current_commit[:12]} -> {latest_commit[:12]}\n"
+                  f"- whatsapp_mcp upstream commit: {current_commit[:12]} -> {latest_commit[:12]}\n"
                   f"- app version: {current_version} -> {next_version}\n"
+                  f"- compare: https://github.com/{repo}/compare/{current_commit}...{latest_commit}\n"
               )
           else:
               summary = "No updates available.\n"
@@ -125,6 +129,29 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check packaging patches still apply
+        if: steps.updater.outputs.changed == 'true'
+        id: patches
+        run: |
+          ref="$(sed -n 's/^ARG WHATSAPP_MCP_REF=//p' whatsapp_mcp/Dockerfile)"
+          src="$(mktemp -d)"
+          git -C "${src}" init -q
+          git -C "${src}" remote add origin https://github.com/FelixIsaac/whatsapp-mcp-extended.git
+          git -C "${src}" fetch -q --depth 1 origin "${ref}"
+          git -C "${src}" checkout -q FETCH_HEAD
+          ok=true
+          for p in whatsapp_mcp/patches/*.patch; do
+            [ -e "${p}" ] || continue
+            # Apply for real, in order: later patches build on earlier ones (as in the Dockerfile).
+            if git -C "${src}" apply "${GITHUB_WORKSPACE}/${p}"; then
+              echo "- patch applies: \`${p##*/}\`" >> /tmp/upstream-update-summary.txt
+            else
+              ok=false
+              echo "- **patch no longer applies: \`${p##*/}\`** (regenerate it; see whatsapp_mcp/patches/README.md)" >> /tmp/upstream-update-summary.txt
+            fi
+          done
+          echo "ok=${ok}" >> "$GITHUB_OUTPUT"
+
       - name: Show update summary
         run: cat /tmp/upstream-update-summary.txt
 
@@ -133,9 +160,9 @@ jobs:
         id: cpr
         uses: peter-evans/create-pull-request@v7
         with:
-          branch: chore/upstream-garmy-mcp-updates
-          commit-message: "chore(garmy_mcp): update upstream version"
-          title: "chore(garmy_mcp): update upstream version"
+          branch: chore/upstream-whatsapp-mcp-extended-updates
+          commit-message: "chore(whatsapp_mcp): update upstream version"
+          title: "chore(whatsapp_mcp): update upstream version"
           body-path: /tmp/upstream-update-summary.txt
           labels: |
             dependencies
@@ -150,13 +177,19 @@ jobs:
           pr_number="${{ steps.cpr.outputs.pull-request-number }}"
           author="$(gh pr view "$pr_number" --json author -q '.author.login')"
 
+          if [ "${{ steps.patches.outputs.ok }}" != "true" ]; then
+            echo "safe=false" >> "$GITHUB_OUTPUT"
+            echo "Refusing auto-merge: a packaging patch no longer applies"
+            exit 0
+          fi
+
           if [ "$author" != "app/github-actions" ] && [ "$author" != "github-actions[bot]" ]; then
             echo "safe=false" >> "$GITHUB_OUTPUT"
             echo "Refusing auto-merge: PR author is $author"
             exit 0
           fi
 
-          allowed_regex='^garmy_mcp/(Dockerfile|config\.yaml|CHANGELOG\.md)$'
+          allowed_regex='^whatsapp_mcp/(Dockerfile|config\.yaml|CHANGELOG\.md)$'
           disallowed=""
 
           while IFS= read -r file; do
