@@ -21,6 +21,8 @@ INTRADAY_KINDS = {
     "sleep": "The night ending on this day: sleep stages and readings through the night",
 }
 MAX_OUTPUT_CHARS = 200_000
+# Readings through the night are stored about every minute; averaged into 5-minute steps by default
+SLEEP_INTERVAL_MIN = 5
 
 
 class ToolError(ValueError):
@@ -180,9 +182,11 @@ class Tools:
             "intraday_available": intraday,
         }
 
-    def get_intraday(self, kind: str, day: str) -> dict:
+    def get_intraday(self, kind: str, day: str, interval_min: int | None = None) -> dict:
         if kind not in INTRADAY_KINDS:
             raise ToolError(f"kind must be one of: {', '.join(INTRADAY_KINDS)}")
+        if interval_min is not None and not 1 <= int(interval_min) <= 240:
+            raise ToolError("interval_min must be 1 to 240")
         date = _date(day, "day").isoformat()
         row = self.db.one("SELECT data FROM intraday WHERE kind = ? AND day = ?", (kind, date))
         if not row:
@@ -190,17 +194,23 @@ class Tools:
                     "note": "Not stored for this day (data set off, not imported yet, or nothing recorded)."}
         data = json.loads(row["data"])
         if kind != "sleep":
-            return {"day": date, "kind": kind, "description": INTRADAY_KINDS[kind],
-                    "points": [[_clock(m), v] for m, v in data], "point_format": "[local time HH:MM, value]"}
-        return {"day": date, "kind": kind, "description": INTRADAY_KINDS[kind], **_night(data)}
+            points = _bucket(data, interval_min) if interval_min else data
+            out = {"day": date, "kind": kind, "description": INTRADAY_KINDS[kind],
+                   "points": [[_clock(m), v] for m, v in points], "point_format": "[local time HH:MM, value]"}
+            if interval_min:
+                out["interval_min"] = int(interval_min)
+            return out
+        interval = int(interval_min or SLEEP_INTERVAL_MIN)
+        return {"day": date, "kind": kind, "description": INTRADAY_KINDS[kind], **_night(data, interval)}
 
     # Activities ------------------------------------------------------------
 
     _ACTIVITY_COLUMNS = (
         "id, day, start_local, type, name, location, ROUND(distance_m / 1000.0, 2) AS distance_km,"
         " ROUND(duration_s / 60.0, 1) AS duration_min, ROUND(moving_s / 60.0, 1) AS moving_min,"
-        " ROUND(elevation_gain_m) AS climb_m, avg_hr, max_hr, ROUND(avg_speed * 3.6, 2) AS avg_kmh, ROUND(calories) AS calories,"
-        " steps, ROUND(training_load, 1) AS training_load, aerobic_te, anaerobic_te, vo2max, has_track"
+        " ROUND(elevation_gain_m) AS climb_m, ROUND(avg_hr) AS avg_hr, ROUND(max_hr) AS max_hr,"
+        " ROUND(avg_speed * 3.6, 2) AS avg_kmh, ROUND(calories) AS calories, steps, ROUND(training_load, 1) AS training_load,"
+        " ROUND(aerobic_te, 1) AS aerobic_te, ROUND(anaerobic_te, 1) AS anaerobic_te, ROUND(vo2max, 1) AS vo2max, has_track"
     )
 
     def _activity_rows(self, where: str, params: tuple, order: str, limit: int) -> list[dict]:
@@ -252,7 +262,7 @@ class Tools:
         body = unpack(self.db.scalar("SELECT body FROM activities WHERE id = ?", (int(activity_id),))) or {}
         zones = [body.get(f"hrTimeInZone_{i}") for i in range(1, 6)]
         if any(z is not None for z in zones):
-            result["hr_zone_minutes"] = [round(z / 60, 1) if z else 0 for z in zones]
+            result["hr_zones"] = self._hr_zones(zones, result.get("type"))
         result["summary_extra"] = {k: _round(v) for k, v in body.items() if k in _ACTIVITY_EXTRAS and v is not None}
         details = unpack(self.db.scalar("SELECT body FROM activity_details WHERE activity_id = ?", (int(activity_id),)))
         if details is None:
@@ -264,12 +274,26 @@ class Tools:
                 result["strength_sets"] = sets
             weather = details.get("weather")
             if isinstance(weather, dict):
-                result["weather"] = {k: weather.get(k) for k in _WEATHER_KEYS if weather.get(k) is not None}
+                result["weather"] = _weather(weather)
             if include_samples:
                 result["samples"] = _samples(details.get("details"), max_samples)
         entry = self.fits.entry(int(activity_id))
         result["activity_file"] = entry["status"] if entry else "not fetched yet (get_activity_fit fetches it)"
         return result
+
+    def _hr_zones(self, seconds: list, activity_type: str | None) -> dict:
+        """Minutes in each heart-rate zone, with the zone's bpm range where Garmin's zone settings are stored."""
+        zones = {f"z{i}": {"minutes": round(s / 60, 1) if s else 0} for i, s in enumerate(seconds, 1)}
+        row = self.db.one("SELECT body FROM snapshots WHERE name = 'heart_rate_zones'")
+        floors = _zone_floors(unpack(row["body"]) if row else None, activity_type)
+        if floors:
+            bounds, top = floors
+            for i in range(1, 6):
+                high = bounds[i] - 1 if i < 5 else top
+                zones[f"z{i}"]["bpm"] = f"{bounds[i - 1]}-{high}" if high else f"{bounds[i - 1]}+"
+            zones["note"] = ("bpm ranges are Garmin's current zone settings, which may differ from those when this"
+                             " activity was recorded")
+        return zones
 
     def get_activity_track(self, activity_id: int, max_points: int = 500) -> dict:
         row = self.db.one("SELECT points FROM tracks WHERE activity_id = ?", (int(activity_id),))
@@ -282,7 +306,8 @@ class Tools:
                 "point_format": "[latitude, longitude]", "points": [p[:2] for p in points[::step]]}
 
     def get_activity_fit(self, activity_id: int, include_records: bool = False, max_records: int = 500,
-                         record_fields: list[str] | None = None) -> dict:
+                         record_fields: list[str] | None = None, include_laps: bool = False,
+                         include_events: bool = False) -> dict:
         if not self.db.one("SELECT id FROM activities WHERE id = ?", (int(activity_id),)):
             raise ToolError(f"no activity {activity_id} in the database (see search_activities)")
         try:
@@ -292,7 +317,8 @@ class Tools:
         except ApiError as e:
             reason = "Garmin has no file for this activity" if e.status == 404 else str(e)
             return {"available": False, "reason": reason}
-        return {"available": True, **summarize(path, include_records, max(10, min(int(max_records), 5000)), record_fields)}
+        return {"available": True, **summarize(path, include_records, max(10, min(int(max_records), 5000)), record_fields,
+                                               include_laps, include_events)}
 
     # Events, snapshots, SQL --------------------------------------------------
 
@@ -339,14 +365,61 @@ _ACTIVITY_EXTRAS = (
     "moderateIntensityMinutes", "vigorousIntensityMinutes", "totalSets", "activeSets", "totalReps", "poolLength",
     "activeLengths", "averageSwimCadenceInStrokesPerMinute", "averageSwolf", "description", "deviceId",
 )
-_WEATHER_KEYS = ("temp", "apparentTemp", "dewPoint", "relativeHumidity", "windSpeed", "windGust", "windDirectionCompassPoint",
-                 "weatherTypeDTO", "issueDate")
+# Garmin's activity weather comes in °F and mph: cyberjunky's dashboard says so and converts it the same way
+# (app-garminconnect src/web/activities.js, weatherText), and the device temperatures in FIT files agree.
+_WEATHER_F = (("temp", "temp_c"), ("apparentTemp", "feels_like_c"), ("dewPoint", "dew_point_c"))
+_WEATHER_MPH = (("windSpeed", "wind_kmh"), ("windGust", "wind_gust_kmh"))
 _SAMPLE_KEYS = {
     "hr": ("directHeartRate",), "speed_ms": ("directSpeed", "directEnhancedSpeed"),
     "elevation_m": ("directElevation", "directEnhancedElevation"), "power_w": ("directPower",),
     "cadence": ("directRunCadence", "directBikeCadence", "directDoubleCadence"), "distance_m": ("sumDistance",),
     "time_s": ("sumDuration", "sumElapsedDuration"),
 }
+
+
+def _number(value: Any) -> float | None:
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _weather(weather: dict) -> dict:
+    out: dict[str, Any] = {}
+    for key, name in _WEATHER_F:
+        if _number(weather.get(key)) is not None:
+            out[name] = round((weather[key] - 32) * 5 / 9, 1)
+    if _number(weather.get("relativeHumidity")) is not None:
+        out["humidity_pct"] = weather["relativeHumidity"]
+    for key, name in _WEATHER_MPH:
+        if _number(weather.get(key)) is not None:
+            out[name] = round(weather[key] * 1.609344, 1)
+    if weather.get("windDirectionCompassPoint"):
+        out["wind_from"] = str(weather["windDirectionCompassPoint"]).upper()
+    description = (weather.get("weatherTypeDTO") or {}).get("desc") if isinstance(weather.get("weatherTypeDTO"), dict) else None
+    if description:
+        out["description"] = description
+    if weather.get("issueDate"):
+        out["observed"] = weather["issueDate"]
+    return out
+
+
+def _zone_floors(answer: Any, activity_type: str | None) -> tuple[list[int], int | None] | None:
+    """Zone 1-5 lower bounds and the max heart rate, from Garmin's heart-rate zone settings.
+
+    Garmin answers with one entry per sport (DEFAULT, RUNNING, CYCLING, ...), each with zone1Floor to
+    zone5Floor and maxHeartRateUsed; the activity's sport is used when it has its own zones.
+    """
+    entries = [e for e in (answer if isinstance(answer, list) else [answer]) if isinstance(e, dict)]
+    family = (activity_type or "").lower()
+    wanted = "RUNNING" if "run" in family else "CYCLING" if ("cycl" in family or "bik" in family) else \
+        "SWIMMING" if "swim" in family else "DEFAULT"
+    for sport in (wanted, "DEFAULT", None):
+        for entry in entries:
+            if sport is not None and str(entry.get("sport") or "DEFAULT").upper() != sport:
+                continue
+            floors = [_number(entry.get(f"zone{i}Floor")) for i in range(1, 6)]
+            if all(f is not None for f in floors):
+                top = _number(entry.get("maxHeartRateUsed"))
+                return [int(f) for f in floors], int(top) if top else None
+    return None
 
 
 def _iso_ts(ts: Any) -> str | None:
@@ -369,7 +442,25 @@ def _cap(value: Any) -> Any:
             " Ask for less (fewer rows, a narrower query).", "partial_json": text[:MAX_OUTPUT_CHARS]}
 
 
-def _night(data: dict) -> dict:
+def _bucket(points: list, interval: int) -> list:
+    """[[minute, value], ...] averaged into steps of `interval` minutes, each labelled with its start."""
+    if interval <= 1:
+        return points
+    sums: dict[int, list] = {}
+    for minute, value in points:
+        if value is None:
+            continue
+        slot = sums.setdefault(int(minute // interval) * interval, [0.0, 0])
+        slot[0] += value
+        slot[1] += 1
+    out = []
+    for minute, (total, n) in sorted(sums.items()):
+        mean = round(total / n, 1)
+        out.append([minute, int(mean) if mean == int(mean) else mean])
+    return out
+
+
+def _night(data: dict, interval: int = 1) -> dict:
     start, offset = data.get("start"), data.get("offset_min") or 0
     local_start = (start or 0) / 60 + offset
 
@@ -385,10 +476,12 @@ def _night(data: dict) -> dict:
     out["stage_format"] = "[from HH:MM, to HH:MM, deep|light|rem|awake]"
     for key, label in (("hr", "heart_rate"), ("hrv", "hrv_ms"), ("spo2", "spo2_pct"), ("resp", "respiration"),
                        ("stress", "stress"), ("bb", "body_battery")):
-        points = data.get(key) or []
+        points = _bucket(data.get(key) or [], interval)
         if points:
             out[label] = [[clock(m), v] for m, v in points]
     out["point_format"] = "[local time HH:MM, value]"
+    out["interval_min"] = interval
+    out["interval_note"] = "readings averaged over this many minutes; interval_min=1 gives them as stored"
     if data.get("restless") is not None:
         out["restless_moments"] = data["restless"]
     return out

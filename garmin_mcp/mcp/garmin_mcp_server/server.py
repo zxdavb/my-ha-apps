@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import hmac
+import json
 import logging
 import os
 import threading
@@ -12,7 +13,7 @@ from typing import Annotated, Any, Literal
 
 import anyio
 from mcp.server.fastmcp import FastMCP
-from mcp.types import ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field
 
 from .fitstore import FitStore
@@ -44,7 +45,10 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
         def decorator(fn):
             @functools.wraps(fn)
             async def run(*args, **kwargs):
-                return await anyio.to_thread.run_sync(functools.partial(fn, *args, **kwargs))
+                result = await anyio.to_thread.run_sync(functools.partial(fn, *args, **kwargs))
+                # Compact JSON: FastMCP would indent it, which about doubles the size of every answer
+                return TextContent(type="text", text=json.dumps(result, separators=(",", ":"), ensure_ascii=False,
+                                                                default=str))
 
             return mcp.tool(annotations=annotations, structured_output=False)(run)
 
@@ -89,9 +93,12 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
         kind: Annotated[Literal["hr", "stress", "bb", "resp", "steps", "sleep"],
                         Field(description="hr, stress, bb (Body Battery), resp (respiration), steps, or sleep (the night)")],
         day: Annotated[str, Field(description="YYYY-MM-DD; for sleep, the day the night ended")],
+        interval_min: Annotated[int | None, Field(ge=1, le=240, description=(
+            "Average readings over this many minutes. Default: as stored for day curves (5 min; steps 15 min),"
+            " 5 for the readings through a night (stored about every minute; 1 gives them all)."))] = None,
     ) -> dict:
-        """Readings through one day (5-minute averages, local time), or one night's sleep stages and readings."""
-        return tools.get_intraday(kind, day)
+        """Readings through one day (local time), or one night's sleep stages and readings."""
+        return tools.get_intraday(kind, day, interval_min)
 
     @tool()
     def search_activities(
@@ -114,7 +121,8 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
         include_samples: Annotated[bool, Field(description="Add thinned per-second channels (HR, speed, power, ...)")] = False,
         max_samples: Annotated[int, Field(ge=10, le=2000)] = 300,
     ) -> dict:
-        """One activity: summary, HR zone minutes, laps, strength sets, weather, optionally samples through it."""
+        """One activity: summary, minutes in each heart-rate zone (with bpm ranges), laps, strength sets,
+        weather (°C, km/h), optionally samples through it."""
         return tools.get_activity(activity_id, include_samples, max_samples)
 
     @tool()
@@ -128,10 +136,13 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
         include_records: Annotated[bool, Field(description="Add the per-second records, thinned")] = False,
         max_records: Annotated[int, Field(ge=10, le=5000)] = 500,
         record_fields: Annotated[list[str] | None, Field(description="Only these record fields, e.g. ['heart_rate', 'power']")] = None,
+        include_laps: Annotated[bool, Field(description="Every lap field, not just the main ones")] = False,
+        include_events: Annotated[bool, Field(description="List the file's events (timer start/stop, ...), not just count them")] = False,
     ) -> dict:
-        """The activity's original FIT file: sessions, laps, device, the fields it recorded, optionally records.
+        """The activity's original FIT file: sessions, laps (main fields), device, the fields it recorded,
+        optionally records. Values are plain numbers with their units listed once under `units`.
         Downloaded once from Garmin's official API, then kept."""
-        return tools.get_activity_fit(activity_id, include_records, max_records, record_fields)
+        return tools.get_activity_fit(activity_id, include_records, max_records, record_fields, include_laps, include_events)
 
     @tool()
     def list_events(

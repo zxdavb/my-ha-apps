@@ -1,10 +1,12 @@
+import json
 import sqlite3
 import threading
 
 import pytest
 from conftest import FakeGarmin
 
-from garmin_mcp_server.fitstore import FitStore
+from garmin_mcp_server import glossary
+from garmin_mcp_server.fitstore import _LAP_SUMMARY, FitStore
 from garmin_mcp_server.official import PersonalApi
 from garmin_mcp_server.store import GarminDB
 from garmin_mcp_server.tools import ToolError, Tools
@@ -54,10 +56,12 @@ def test_activities(tools):
     assert tools.search_activities(text="gym")["activities"][0]["id"] == 222
     assert tools.search_activities(min_distance_km=5)["matching"] == 1
     run = tools.get_activity(111, include_samples=True, max_samples=10)
-    assert run["hr_zone_minutes"][:2] == [10.0, 20.0]
+    assert run["hr_zones"]["z1"] == {"minutes": 10.0, "bpm": "104-123"}  # the running zones
+    assert run["hr_zones"]["z2"]["minutes"] == 20.0 and run["hr_zones"]["z5"]["bpm"] == "178-192"
     assert run["summary_extra"] == {"avgPower": 250}
     assert [lap["avg_hr"] for lap in run["laps"]] == [148, 152]
-    assert run["weather"] == {"temp": 8, "windSpeed": 12}
+    assert run["weather"] == {"temp_c": 12.8, "feels_like_c": 12.8, "dew_point_c": 12.2, "humidity_pct": 94,
+                              "wind_kmh": 16.1, "wind_from": "SW", "description": "Mist"}
     assert run["samples"]["count"] == 10 and len(run["samples"]["hr"]) == 10
     gym = tools.get_activity(222)
     assert gym["strength_sets"] == [{"exercise": "barbell squat", "reps": 8, "weight_kg": 60.0}]
@@ -164,3 +168,63 @@ def test_database_is_never_written(tools, db_path):
     before = db_path.read_bytes()
     tools.get_status(), tools.list_metrics(), tools.describe_database(), tools.get_activity(111)
     assert db_path.read_bytes() == before
+
+
+def test_sleep_readings_averaged(tools):
+    default = tools.get_intraday("sleep", "2026-01-01")
+    assert default["interval_min"] == 5 and len(default["heart_rate"]) == 96
+    assert default["heart_rate"][0] == ["23:00", 51.2] and default["spo2_pct"][0][1] == 95
+    every = tools.get_intraday("sleep", "2026-01-01", interval_min=1)
+    assert len(every["heart_rate"]) == 480
+    assert len(json.dumps(default)) < len(json.dumps(every)) / 3
+    hourly = tools.get_intraday("hr", "2026-01-01", interval_min=60)
+    assert hourly["points"] == [["00:00", 54.5], ["12:00", 90]] and hourly["interval_min"] == 60
+    with pytest.raises(ToolError):
+        tools.get_intraday("sleep", "2026-01-01", interval_min=0)
+
+
+def test_activity_numbers_rounded(tools):
+    for row in (tools.search_activities()["activities"][-1], tools.get_activity(111), tools.get_day("2026-01-01")["activities"][0]):
+        assert row["aerobic_te"] == 3.6 and row["anaerobic_te"] == 2.4
+
+
+def test_hr_zones_without_zone_settings(db_path, tmp_path):
+    db = sqlite3.connect(db_path)
+    db.execute("DELETE FROM snapshots WHERE name = 'heart_rate_zones'")
+    db.commit()
+    db.close()
+    gdb = GarminDB(db_path)
+    zones = Tools(gdb, FitStore(tmp_path / "x", PersonalApi(None, tmp_path / "t.json"), gdb)).get_activity(111)["hr_zones"]
+    assert zones["z1"] == {"minutes": 10.0} and "note" not in zones
+
+
+def test_performance_metrics_described():
+    for name in ("running_economy.score", "cycling_ability.aerobicCapacity", "cycling_ability.aerobicEndurance",
+                 "cycling_ability.anaerobicCapacity", "critical_swim_speed.speed"):
+        assert "no description" not in glossary.describe(name)["description"]
+
+
+def test_fit_summary_is_compact(tools):
+    first = tools.get_activity_fit(111, include_records=True, max_records=10, record_fields=["heart_rate"])
+    text = json.dumps(first)
+    assert '"unit":' not in text and "null" not in text  # no per-value units, no empty values
+    assert first["units"]["heart_rate"] == "bpm" and first["units"]["total_distance"] == "m"
+    assert set(first["laps"][0]) <= set(_LAP_SUMMARY) and "laps_note" in first
+    assert first["events"]["count"] > 0 and "include_events" in first["events"]["note"]
+    full = tools.get_activity_fit(111, include_laps=True, include_events=True)
+    assert len(full["laps"][0]) > len(first["laps"][0]) and isinstance(full["events"], list)
+    assert len(text) < 10_000
+
+
+def test_server_answers_are_compact_json(tools):
+    import anyio
+
+    from garmin_mcp_server.server import build
+
+    async def call():
+        return await build(tools, "127.0.0.1", 0).call_tool("get_intraday", {"kind": "sleep", "day": "2026-01-01"})
+
+    content = anyio.run(call)
+    blocks = content[0] if isinstance(content, tuple) else content
+    expected = tools.get_intraday("sleep", "2026-01-01")
+    assert blocks[0].text == json.dumps(expected, separators=(",", ":"), ensure_ascii=False)

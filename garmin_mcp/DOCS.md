@@ -39,11 +39,11 @@ Garmin Connect app (cyberjunky, unchanged)    MCP server (this app's addition)
 | `list_metrics` | Every daily metric stored, with meaning, unit and date range |
 | `get_daily_series` | One or more metrics over a period, per day, week, month or year |
 | `get_day` | Everything for one day: metrics, activities, events, which curves exist |
-| `get_intraday` | Heart rate, stress, Body Battery, respiration or steps through a day; one night's sleep stages and readings |
+| `get_intraday` | Heart rate, stress, Body Battery, respiration or steps through a day; one night's sleep stages and readings (averaged over 5 minutes unless `interval_min` says otherwise) |
 | `search_activities` | Find activities by date, type, text, distance, duration; sort by newest, longest, farthest or hardest |
-| `get_activity` | One activity: summary, HR zones, laps, strength sets, weather, optional samples |
+| `get_activity` | One activity: summary, minutes in each heart-rate zone with its bpm range, laps, strength sets, weather (°C, km/h), optional samples |
 | `get_activity_track` | GPS track points |
-| `get_activity_fit` | The original FIT file: sessions, laps, device, recorded fields, optional records (fetched once, then kept) |
+| `get_activity_fit` | The original FIT file: sessions, laps (main fields; `include_laps` for all), device, recorded fields, optional records; events only with `include_events`. Units are listed once. Fetched once, then kept |
 | `list_events` | Weigh-ins, blood pressure, badges, ECGs and other dated records |
 | `get_snapshot` | Personal records, gear, devices, lifetime totals, goals, zones, workouts |
 | `describe_database` | Tables, columns and notes, for SQL |
