@@ -1,18 +1,16 @@
 {
   "recommendations": [
-    "timonwong.shellcheck",
-    "esbenp.prettier-vscode",
-    "streetsidesoftware.code-spell-checker",
-    "anthropic.claude-code",
-    "ms-azuretools.vscode-docker",
-    "redhat.vscode-yaml",
-    "github.vscode-github-actions",
-    "ms-python.python",
-    "ms-python.vscode-pylance",
     "charliermarsh.ruff",
-    "ms-python.mypy-type-checker",
-    "eamodio.gitlens",
     "davidanson.vscode-markdownlint",
+    "esbenp.prettier-vscode",
+    "exiasr.hadolint",
+    "github.vscode-github-actions",
+    "github.vscode-pull-request-github",
+    "ms-azuretools.vscode-containers",
+    "ms-python.python",
+    "redhat.vscode-yaml",
+    "streetsidesoftware.code-spell-checker",
+    "timonwong.shellcheck",
     "yzhang.markdown-all-in-one"
   ]
 }
