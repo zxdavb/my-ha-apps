@@ -331,7 +331,7 @@ class FakeMqtt:
 def test_mqtt_discovery_values_and_removal(collected, garmin_db):
     _, store = collected
     entities = build_entities(Sources(garmin_db, store), {}, TODAY)
-    publisher = MqttPublisher("core-mosquitto", 1883, "u", "p", "0.1.3-ha4", client_factory=FakeMqtt)
+    publisher = MqttPublisher("core-mosquitto", 1883, "u", "p", "0.1.3-ha5", client_factory=FakeMqtt)
     publisher.start()
     client = publisher.client
     assert client.will[:2] == (AVAILABILITY, "offline")
