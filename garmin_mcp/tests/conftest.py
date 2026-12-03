@@ -15,8 +15,10 @@ import threading
 import time
 import zipfile
 import zlib
+from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -60,12 +62,12 @@ def schema() -> str:
     return SCHEMA_COPY
 
 
-def pack(value) -> bytes:
+def pack(value: Any) -> bytes:
     return zlib.compress(json.dumps(value).encode())
 
 
 @pytest.fixture
-def db_path(tmp_path) -> Path:
+def db_path(tmp_path: Path) -> Path:
     path = tmp_path / "garmin.db"
     db = sqlite3.connect(path)
     db.execute("PRAGMA journal_mode=WAL")
@@ -219,12 +221,12 @@ def fit_zip() -> bytes:
 class FakeGarmin(BaseHTTPRequestHandler):
     """Garmin's Personal API, as far as this server uses it."""
 
-    requests: list = []
+    requests: list[Any] = []
     key = "good-key"
     files = {111: fit_zip()}
     rate_limited = False
 
-    def log_message(self, *args):
+    def log_message(self, format: str, *args: Any) -> None:
         pass
 
     def _send(
@@ -236,7 +238,7 @@ class FakeGarmin(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_POST(self):
+    def do_POST(self) -> None:
         FakeGarmin.requests.append(
             ("POST", self.path, self.headers.get("Authorization"))
         )
@@ -253,7 +255,7 @@ class FakeGarmin(BaseHTTPRequestHandler):
             return self._send(200, token.encode(), "text/plain")
         return self._send(401)
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         FakeGarmin.requests.append(
             ("GET", self.path, self.headers.get("Authorization"))
         )
@@ -273,7 +275,7 @@ class FakeGarmin(BaseHTTPRequestHandler):
 
 
 @pytest.fixture
-def garmin_api():
+def garmin_api() -> Iterator[str]:
     FakeGarmin.requests = []
     FakeGarmin.rate_limited = False
     server = ThreadingHTTPServer(("127.0.0.1", 0), FakeGarmin)
@@ -283,7 +285,7 @@ def garmin_api():
 
 
 @pytest.fixture
-def tools(db_path, tmp_path, garmin_api) -> Tools:
+def tools(db_path: Path, tmp_path: Path, garmin_api: str) -> Tools:
     db = GarminDB(db_path)
     api = PersonalApi("good-key", tmp_path / "mcp" / "token.json", garmin_api)
     return Tools(db, FitStore(tmp_path / "mcp", api, db))

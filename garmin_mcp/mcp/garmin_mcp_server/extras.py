@@ -38,10 +38,20 @@ import time
 import zlib
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import Any, Protocol, TypeGuard
 
 from .store import GarminDB, unpack
-from .unofficial import ConnectApi, ConnectError, RateLimited, TokenNotReady
+from .unofficial import ConnectError, RateLimited, TokenNotReady
+
+
+class Api(Protocol):
+    """What the collector needs of Garmin Connect's API (unofficial.ConnectApi, or a fake in the tests)."""
+
+    requests: int
+    last_error: str | None
+
+    def get(self, path: str, params: dict[str, Any] | None = None) -> Any: ...
+
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +97,7 @@ def _is_number(value: Any) -> TypeGuard[int | float]:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def measures(record: dict) -> dict[str, float]:
+def measures(record: dict[str, Any]) -> dict[str, float]:
     """The numbers in a record that are measurements (not ids, versions or timestamps)."""
     return {
         k: float(v)
@@ -96,7 +106,7 @@ def measures(record: dict) -> dict[str, float]:
     }
 
 
-def scalars(record: Any) -> dict:
+def scalars(record: Any) -> dict[str, Any]:
     """A record's plain fields (no nested objects), without empty ones."""
     if not isinstance(record, dict):
         return {}
@@ -109,7 +119,7 @@ def scalars(record: Any) -> dict:
 
 def dated_records(
     answer: Any, context: str | None = None, depth: int = 0
-) -> Iterator[tuple[str, dict, str | None]]:
+) -> Iterator[tuple[str, dict[str, Any], str | None]]:
     """Every dict in an answer that has a date and measurements: (day, record, the key it was under)."""
     if depth > 5:
         return
@@ -133,7 +143,7 @@ def _slug(text: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "_", str(text or "").lower()).strip("_")
 
 
-def _primary(entries: Any) -> dict:
+def _primary(entries: Any) -> dict[str, Any]:
     """The primary training device's entry of a {deviceId: {...}} map (Garmin's per-device answers)."""
     values = [
         v
@@ -146,20 +156,21 @@ def _primary(entries: Any) -> dict:
     )
 
 
-def _as_list(answer: Any, *keys: str) -> list:
+def _as_list(answer: Any, *keys: str) -> list[Any]:
     if isinstance(answer, list):
         return answer
     if isinstance(answer, dict):
         for key in keys:
-            if isinstance(answer.get(key), list):
-                return answer[key]
+            value = answer.get(key)
+            if isinstance(value, list):
+                return value
         lists = [v for v in answer.values() if isinstance(v, list)]
         if len(lists) == 1:
             return lists[0]
     return []
 
 
-def trim_step(step: dict) -> dict:
+def trim_step(step: dict[str, Any]) -> dict[str, Any]:
     """One workout step, flattened (a repeat group keeps its steps)."""
 
     def key(value: Any, name: str) -> Any:
@@ -199,7 +210,7 @@ def trim_step(step: dict) -> dict:
     }
 
 
-def workout_steps(workout: dict) -> dict:
+def workout_steps(workout: dict[str, Any]) -> dict[str, Any]:
     steps = []
     for segment in workout.get("workoutSegments") or []:
         if isinstance(segment, dict):
@@ -317,7 +328,7 @@ class ExtraStore:
                 )
             }
 
-    def progress(self) -> dict[str, dict]:
+    def progress(self) -> dict[str, dict[str, Any]]:
         with self._db() as db:
             return {
                 r["dataset"]: dict(r)
@@ -366,7 +377,7 @@ class Collector:
 
     def __init__(
         self,
-        api: ConnectApi,
+        api: Api,
         store: ExtraStore,
         garmin_db: GarminDB,
         interval_s: float = 3600,
@@ -398,7 +409,7 @@ class Collector:
     # One data set at a time ---------------------------------------------------------
 
     def _get(
-        self, dataset: str, key: str, path: str, params: dict | None = None
+        self, dataset: str, key: str, path: str, params: dict[str, Any] | None = None
     ) -> Any:
         answer = self.api.get(path, params)
         if answer is not None:
@@ -503,10 +514,10 @@ class Collector:
         answer: Any,
         prefix: str | None = None,
         by: str | None = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Every dated record's numbers as <prefix>.<field> (or <prefix>_<record[by]>.<field>) metrics."""
         rows: dict[tuple[str, str], float] = {}
-        newest: dict[str, tuple[str, dict]] = {}
+        newest: dict[str, tuple[str, dict[str, Any]]] = {}
         for day, record, context in dated_records(answer):
             name = prefix or dataset
             if by:
@@ -637,7 +648,7 @@ class Collector:
             )
 
     def calendar(self, today: dt.date) -> None:
-        items: dict[tuple, dict] = {}
+        items: dict[tuple[Any, ...], dict[str, Any]] = {}
         months = [
             (today.year, today.month),
             (today.year + today.month // 12, today.month % 12 + 1),
@@ -693,7 +704,7 @@ class Collector:
         )
         self.store.put_current("plan_adherence", self._adherence(past))
 
-    def _adherence(self, planned: list[dict]) -> dict:
+    def _adherence(self, planned: list[dict[str, Any]]) -> dict[str, Any]:
         """Which planned workouts of the last 4 weeks have an activity of the same sport on their day."""
         days = sorted({w["date"] for w in planned})
         done_by_day: dict[str, list[str]] = {}
@@ -724,10 +735,14 @@ class Collector:
             "percent": round(100 * done / len(planned)) if planned else None,
         }
 
-    def workout(self, workout_id: int) -> dict | None:
+    def workout(self, workout_id: int) -> dict[str, Any] | None:
         """A workout's definition, fetched once a day at most."""
         cached = self.store.raw("workouts", str(workout_id))
-        if cached and time.time() - cached[1] < 20 * 3600:
+        if (
+            cached
+            and time.time() - cached[1] < 20 * 3600
+            and isinstance(cached[0], dict)
+        ):
             return cached[0]
         answer = self._get(
             "workouts", str(workout_id), f"/workout-service/workout/{workout_id}"
@@ -993,7 +1008,7 @@ class Collector:
             self.tick()
             stop.wait(tick_s)
 
-    def status(self) -> dict:
+    def status(self) -> dict[str, Any]:
         return {
             "state": self.note,
             "paused_until": dt.datetime.fromtimestamp(self.paused_until)

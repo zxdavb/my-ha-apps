@@ -14,9 +14,10 @@ import json
 import sqlite3
 import time
 import zlib
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 
 class DatabaseMissing(RuntimeError):
@@ -104,20 +105,20 @@ class GarminDB:
         finally:
             db.close()
 
-    def query(self, sql: str, params: tuple = ()) -> list[dict]:
+    def query(self, sql: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
         with self.connect() as db:
             return [dict(r) for r in db.execute(sql, params).fetchall()]
 
-    def one(self, sql: str, params: tuple = ()) -> dict | None:
+    def one(self, sql: str, params: tuple[Any, ...] = ()) -> dict[str, Any] | None:
         rows = self.query(sql, params)
         return rows[0] if rows else None
 
-    def scalar(self, sql: str, params: tuple = ()) -> Any:
+    def scalar(self, sql: str, params: tuple[Any, ...] = ()) -> Any:
         with self.connect() as db:
             row = db.execute(sql, params).fetchone()
             return row[0] if row else None
 
-    def run_select(self, sql: str, max_rows: int, timeout_s: float) -> dict:
+    def run_select(self, sql: str, max_rows: int, timeout_s: float) -> dict[str, Any]:
         """One read-only statement from the SQL tool, capped in rows and time."""
         with self.connect(sql_tool=True, timeout_s=timeout_s) as db:
             try:
@@ -127,7 +128,7 @@ class GarminDB:
                     raise TimeoutError(f"query took longer than {timeout_s:g}s") from e
                 raise
             columns = [d[0] for d in cursor.description or []]
-            rows = []
+            rows: list[list[Any]] = []
             truncated = False
             try:
                 for row in cursor:

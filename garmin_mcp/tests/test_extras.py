@@ -5,6 +5,8 @@ import datetime as dt
 import json
 import sqlite3
 import time
+from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import pack
@@ -39,7 +41,7 @@ def jwt(expires_in: float) -> str:
     return f"e30.{claims}.sig"
 
 
-def token_file(path, expires_in=86400):
+def token_file(path: Path, expires_in: int = 86400) -> Path:
     path.write_text(
         json.dumps(
             {
@@ -238,14 +240,18 @@ ANSWERS = {
 
 
 class FakeApi:
-    def __init__(self, answers=ANSWERS, fail=None):
+    def __init__(
+        self,
+        answers: dict[str, Any] = ANSWERS,
+        fail: dict[str, Exception] | None = None,
+    ) -> None:
         self.answers = answers
         self.fail = fail or {}
-        self.calls = []
+        self.calls: list[tuple[str, dict[str, Any] | None]] = []
         self.requests = 0
-        self.last_error = None
+        self.last_error: str | None = None
 
-    def get(self, path, params=None):
+    def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         self.calls.append((path, params))
         self.requests += 1
         if path in self.fail:
@@ -254,7 +260,7 @@ class FakeApi:
 
 
 @pytest.fixture
-def garmin_db(db_path):
+def garmin_db(db_path: Path) -> GarminDB:
     db = sqlite3.connect(db_path)
     plans = {
         "trainingPlanList": [
@@ -307,7 +313,7 @@ def garmin_db(db_path):
 
 
 @pytest.fixture
-def collected(garmin_db, tmp_path):
+def collected(garmin_db: GarminDB, tmp_path: Path) -> tuple[Collector, ExtraStore]:
     store = ExtraStore(tmp_path / "mcp" / "mcp.db")
     collector = Collector(
         FakeApi(), store, garmin_db, history_days=60, today=lambda: TODAY
@@ -319,7 +325,7 @@ def collected(garmin_db, tmp_path):
 # Reading answers -----------------------------------------------------------------------
 
 
-def test_generic_reading_skips_ids_and_timestamps():
+def test_generic_reading_skips_ids_and_timestamps() -> None:
     assert measures(
         {
             "value": 1,
@@ -350,7 +356,7 @@ def test_generic_reading_skips_ids_and_timestamps():
 # The sign-in: read-only ------------------------------------------------------------------
 
 
-def test_read_only_client_never_renews_or_writes(tmp_path):
+def test_read_only_client_never_renews_or_writes(tmp_path: Path) -> None:
     client = _read_only_client_class()()
     with pytest.raises(TokenNotReady):
         client._refresh_session()
@@ -358,7 +364,7 @@ def test_read_only_client_never_renews_or_writes(tmp_path):
         client.dump(str(tmp_path))
 
 
-def test_token_due_for_renewal_waits_for_the_app(tmp_path):
+def test_token_due_for_renewal_waits_for_the_app(tmp_path: Path) -> None:
     path = token_file(
         tmp_path / "garmin_tokens.json", expires_in=60
     )  # inside the library's 15-minute margin
@@ -370,14 +376,14 @@ def test_token_due_for_renewal_waits_for_the_app(tmp_path):
         ConnectApi(tmp_path / "missing.json", min_gap_s=0).get("/x")
 
 
-def test_requests_use_the_newest_token_and_map_errors(tmp_path):
+def test_requests_use_the_newest_token_and_map_errors(tmp_path: Path) -> None:
     from garminconnect import GarminConnectConnectionError, GarminConnectNotFoundError
 
     path = token_file(tmp_path / "garmin_tokens.json")
     seen = []
 
-    class Client(_read_only_client_class()):
-        def connectapi(self, url, **kwargs):
+    class Client(_read_only_client_class()):  # type: ignore[misc]
+        def connectapi(self, url: str, **kwargs: Any) -> Any:
             seen.append((url, self.di_token))
             if url == "/missing":
                 raise GarminConnectNotFoundError("404")
@@ -407,7 +413,7 @@ def test_requests_use_the_newest_token_and_map_errors(tmp_path):
 # Collecting -------------------------------------------------------------------------------
 
 
-def test_training_load_balance(collected):
+def test_training_load_balance(collected: tuple[Collector, ExtraStore]) -> None:
     _, store = collected
     assert store.latest("load_low_aerobic") == ("2026-01-03", 1066.45)
     assert store.latest("load_anaerobic_max") == ("2026-01-03", 761)
@@ -420,7 +426,7 @@ def test_training_load_balance(collected):
     assert store.current("training_status_detail")["acwr_status"] == "OPTIMAL"
 
 
-def test_generic_data_sets(collected):
+def test_generic_data_sets(collected: tuple[Collector, ExtraStore]) -> None:
     _, store = collected
     assert store.latest("running_tolerance.runningTolerance") == ("2026-01-03", 42.0)
     assert store.latest("running_tolerance.userProfilePk") is None
@@ -435,7 +441,7 @@ def test_generic_data_sets(collected):
     assert store.current("detected_moves_today")["count"] == 2
 
 
-def test_calendar_plan_and_devices(collected):
+def test_calendar_plan_and_devices(collected: tuple[Collector, ExtraStore]) -> None:
     _, store = collected
     scheduled = store.current("scheduled_workouts")
     assert [w["title"] for w in scheduled["upcoming"]] == ["Intervals", "Long Run"]
@@ -459,7 +465,9 @@ def test_calendar_plan_and_devices(collected):
     assert store.current("last_workout_followed")["workoutName"] == "Base"
 
 
-def test_one_failing_data_set_does_not_stop_the_others(garmin_db, tmp_path):
+def test_one_failing_data_set_does_not_stop_the_others(
+    garmin_db: GarminDB, tmp_path: Path
+) -> None:
     store = ExtraStore(tmp_path / "mcp.db")
     api = FakeApi(fail={"/device-service/sensors": ConnectError(500, "boom")})
     Collector(api, store, garmin_db, today=lambda: TODAY).recent()
@@ -467,7 +475,9 @@ def test_one_failing_data_set_does_not_stop_the_others(garmin_db, tmp_path):
     assert store.current("last_sync") is not None
 
 
-def test_rate_limit_and_sign_in_pause_the_collector(garmin_db, tmp_path):
+def test_rate_limit_and_sign_in_pause_the_collector(
+    garmin_db: GarminDB, tmp_path: Path
+) -> None:
     store = ExtraStore(tmp_path / "mcp.db")
     collector = Collector(
         FakeApi(fail={"/device-service/sensors": RateLimited("429")}),
@@ -496,7 +506,9 @@ def test_rate_limit_and_sign_in_pause_the_collector(garmin_db, tmp_path):
     assert collector.note == "waiting: not signed in" and collector.last_cycle == 0
 
 
-def test_history_goes_back_one_request_at_a_time(garmin_db, tmp_path):
+def test_history_goes_back_one_request_at_a_time(
+    garmin_db: GarminDB, tmp_path: Path
+) -> None:
     store = ExtraStore(tmp_path / "mcp.db")
     api = FakeApi(
         answers={},
@@ -534,7 +546,7 @@ def test_history_goes_back_one_request_at_a_time(garmin_db, tmp_path):
 # Entities ---------------------------------------------------------------------------------
 
 
-def test_entities(collected, garmin_db):
+def test_entities(collected: tuple[Collector, ExtraStore], garmin_db: GarminDB) -> None:
     _, store = collected
     entities = {
         e.key: e
@@ -581,7 +593,7 @@ def test_entities(collected, garmin_db):
     assert entities["newest_day"].state == "2026-02-01"
 
 
-def test_entities_without_any_data(db_path, tmp_path):
+def test_entities_without_any_data(db_path: Path, tmp_path: Path) -> None:
     store = ExtraStore(tmp_path / "mcp.db")
     entities = {
         e.key: e
@@ -600,29 +612,33 @@ def test_entities_without_any_data(db_path, tmp_path):
 
 
 class FakeMqtt:
-    def __init__(self):
-        self.messages = []
+    def __init__(self) -> None:
+        self.messages: list[tuple[str, str, bool]] = []
 
-    def publish(self, topic, payload, qos=0, retain=False):
+    def publish(
+        self, topic: str, payload: str, qos: int = 0, retain: bool = False
+    ) -> None:
         self.messages.append((topic, payload, retain))
 
-    def username_pw_set(self, *args):
+    def username_pw_set(self, *args: Any) -> None:
         pass
 
-    def will_set(self, *args, **kwargs):
+    def will_set(self, *args: Any, **kwargs: Any) -> None:
         self.will = args
 
-    def reconnect_delay_set(self, *args):
+    def reconnect_delay_set(self, *args: Any) -> None:
         pass
 
-    def connect_async(self, *args, **kwargs):
+    def connect_async(self, *args: Any, **kwargs: Any) -> None:
         pass
 
-    def loop_start(self):
+    def loop_start(self) -> None:
         pass
 
 
-def test_mqtt_discovery_values_and_removal(collected, garmin_db):
+def test_mqtt_discovery_values_and_removal(
+    collected: tuple[Collector, ExtraStore], garmin_db: GarminDB
+) -> None:
     _, store = collected
     entities = build_entities(Sources(garmin_db, store), {}, TODAY)
     publisher = MqttPublisher(
@@ -690,7 +706,12 @@ def test_mqtt_discovery_values_and_removal(collected, garmin_db):
 # Tools --------------------------------------------------------------------------------------
 
 
-def test_tools_read_the_extras(collected, db_path, tmp_path, garmin_api):
+def test_tools_read_the_extras(
+    collected: tuple[Collector, ExtraStore],
+    db_path: Path,
+    tmp_path: Path,
+    garmin_api: str,
+) -> None:
     collector, store = collected
     db = GarminDB(db_path, store.path)
     api = PersonalApi("good-key", tmp_path / "mcp" / "token.json", garmin_api)
