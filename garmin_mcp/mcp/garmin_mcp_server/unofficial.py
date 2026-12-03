@@ -43,7 +43,7 @@ class ConnectError(RuntimeError):
         self.status = status
 
 
-def _read_only_client_class():
+def _read_only_client_class() -> type[Any]:
     from garminconnect.client import Client
 
     class ReadOnlyClient(Client):
@@ -106,7 +106,7 @@ class ConnectApi:
             )
         return self._client
 
-    def get(self, path: str, params: dict | None = None) -> Any:
+    def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         """One GET request; None when Garmin has nothing there (404)."""
         from garminconnect import (
             GarminConnectAuthenticationError,

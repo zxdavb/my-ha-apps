@@ -12,12 +12,13 @@ The upstream-update workflow runs this on every update, so upstream option chang
 import argparse
 import sys
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 HERE = Path(__file__).parent
 
-OVERLAY = {
+OVERLAY: dict[str, Any] = {
     "name": "My Garmin Connect",
     "slug": "garmin_mcp",
     "url": "https://github.com/zxdavb/my-ha-apps/tree/main/garmin_mcp",
@@ -76,7 +77,7 @@ class Dumper(yaml.SafeDumper):
     pass
 
 
-def _str(dumper, value):
+def _str(dumper: yaml.SafeDumper, value: str) -> yaml.ScalarNode:
     style = "|" if "\n" in value else None
     return dumper.represent_scalar("tag:yaml.org,2002:str", value, style=style)
 

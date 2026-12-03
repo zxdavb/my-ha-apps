@@ -17,6 +17,7 @@ import os
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import requests
 
@@ -125,7 +126,10 @@ class PersonalApi:
     # Data --------------------------------------------------------------
 
     def get(
-        self, path: str, params: dict | None = None, accept: str = "application/json"
+        self,
+        path: str,
+        params: dict[str, Any] | None = None,
+        accept: str = "application/json",
     ) -> requests.Response:
         for attempt in (1, 2):
             token = self.token(force=attempt == 2)

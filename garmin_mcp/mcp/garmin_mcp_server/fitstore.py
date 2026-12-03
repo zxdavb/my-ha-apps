@@ -78,7 +78,7 @@ class FitStore:
         db.row_factory = sqlite3.Row
         return db
 
-    def entry(self, activity_id: int) -> dict | None:
+    def entry(self, activity_id: int) -> dict[str, Any] | None:
         with self._index() as db:
             row = db.execute(
                 "SELECT * FROM fit_files WHERE activity_id = ?", (int(activity_id),)
@@ -104,7 +104,7 @@ class FitStore:
     def path(self, activity_id: int) -> Path | None:
         entry = self.entry(activity_id)
         if entry and entry["status"] == "ok" and entry["filename"]:
-            path = self.files / entry["filename"]
+            path: Path = self.files / entry["filename"]
             if path.exists():
                 return path
         return None
@@ -146,7 +146,7 @@ class FitStore:
 
     # Background backfill -------------------------------------------------
 
-    def stats(self) -> dict:
+    def stats(self) -> dict[str, Any]:
         with self._index() as db:
             by_status = {
                 r[0]: {"files": r[1], "bytes": r[2] or 0}
@@ -180,7 +180,7 @@ class FitStore:
             "SELECT id FROM activities ORDER BY start_ts DESC"
         ):
             if row["id"] not in done:
-                return row["id"]
+                return int(row["id"])
         return None
 
     def backfill_forever(self, interval_s: float, stop: threading.Event) -> None:
@@ -244,7 +244,7 @@ def _empty(value: Any) -> bool:
     return value is None or (isinstance(value, list) and all(v is None for v in value))
 
 
-def _message_dict(message, units: dict[str, str]) -> dict:
+def _message_dict(message: Any, units: dict[str, str]) -> dict[str, Any]:
     """A FIT message's fields, without empty values; each field's unit goes once into `units`."""
     out = {}
     for field in message:
@@ -291,7 +291,7 @@ def summarize(
     record_fields: list[str] | None = None,
     include_laps: bool = False,
     include_events: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     """What a FIT file holds: sessions, laps, device, the fields recorded, optionally thinned records.
 
     Values are plain numbers; their units are listed once, in `units`. Laps come as a short

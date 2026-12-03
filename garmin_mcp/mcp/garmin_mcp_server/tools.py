@@ -66,7 +66,7 @@ class Tools:
 
     # Overview --------------------------------------------------------------
 
-    def get_status(self) -> dict:
+    def get_status(self) -> dict[str, Any]:
         counts = self.db.one(
             "SELECT (SELECT COUNT(DISTINCT day) FROM daily) AS days_with_data, (SELECT MIN(day) FROM daily) AS first_day,"
             " (SELECT MAX(day) FROM daily) AS last_day, (SELECT COUNT(*) FROM activities) AS activities,"
@@ -103,7 +103,7 @@ class Tools:
             "mqtt": self.publisher.status() if self.publisher else "off",
         }
 
-    def describe_database(self) -> dict:
+    def describe_database(self) -> dict[str, Any]:
         with self.db.connect() as db:
             tables = {}
             for (name,) in db.execute(
@@ -171,7 +171,7 @@ class Tools:
             else [],
         }
 
-    def list_metrics(self) -> list[dict]:
+    def list_metrics(self) -> list[dict[str, Any]]:
         rows = self.db.query(
             f"SELECT metric, COUNT(*) AS days, MIN(day) AS first_day, MAX(day) AS last_day FROM {self.db.daily_source()}"
             " GROUP BY metric ORDER BY metric"
@@ -187,7 +187,7 @@ class Tools:
         end: str | None = None,
         bucket: str = "day",
         stat: str = "avg",
-    ) -> dict:
+    ) -> dict[str, Any]:
         if not metrics:
             raise ToolError("give at least one metric (see list_metrics)")
         first = _date(start, "start")
@@ -210,7 +210,7 @@ class Tools:
             f" WHERE metric IN ({marks}) AND day >= ? AND day <= ? GROUP BY metric, period ORDER BY metric, period",
             (*metrics, first.isoformat(), last.isoformat()),
         )
-        series: dict[str, list] = {m: [] for m in metrics}
+        series: dict[str, list[Any]] = {m: [] for m in metrics}
         for r in rows:
             point = [r["period"], _round(r["value"])]
             if bucket != "day":
@@ -229,7 +229,7 @@ class Tools:
             "no_data": unknown,
         }
 
-    def get_day(self, day: str) -> dict:
+    def get_day(self, day: str) -> dict[str, Any]:
         date = _date(day, "day").isoformat()
         values = self.db.query(
             f"SELECT metric, value FROM {self.db.daily_source()} WHERE day = ? ORDER BY metric",
@@ -261,7 +261,7 @@ class Tools:
 
     def get_intraday(
         self, kind: str, day: str, interval_min: int | None = None
-    ) -> dict:
+    ) -> dict[str, Any]:
         if kind not in INTRADAY_KINDS:
             raise ToolError(f"kind must be one of: {', '.join(INTRADAY_KINDS)}")
         if interval_min is not None and not 1 <= int(interval_min) <= 240:
@@ -280,7 +280,7 @@ class Tools:
         data = json.loads(row["data"])
         if kind != "sleep":
             points = _bucket(data, interval_min) if interval_min else data
-            out = {
+            out: dict[str, Any] = {
                 "day": date,
                 "kind": kind,
                 "description": INTRADAY_KINDS[kind],
@@ -309,8 +309,8 @@ class Tools:
     )
 
     def _activity_rows(
-        self, where: str, params: tuple, order: str, limit: int
-    ) -> list[dict]:
+        self, where: str, params: tuple[Any, ...], order: str, limit: int
+    ) -> list[dict[str, Any]]:
         return self.db.query(
             f"SELECT {self._ACTIVITY_COLUMNS} FROM activities {where} ORDER BY {order} LIMIT ?",
             (*params, int(limit)),
@@ -326,8 +326,9 @@ class Tools:
         min_duration_min: float | None = None,
         order: str = "newest",
         limit: int = 50,
-    ) -> dict:
-        clauses, params = [], []
+    ) -> dict[str, Any]:
+        clauses: list[str] = []
+        params: list[Any] = []
         if start:
             clauses.append("day >= ?")
             params.append(_date(start, "start").isoformat())
@@ -374,7 +375,7 @@ class Tools:
 
     def get_activity(
         self, activity_id: int, include_samples: bool = False, max_samples: int = 300
-    ) -> dict:
+    ) -> dict[str, Any]:
         rows = self._activity_rows("WHERE id = ?", (int(activity_id),), "start_ts", 1)
         if not rows:
             raise ToolError(
@@ -425,9 +426,11 @@ class Tools:
         )
         return result
 
-    def _hr_zones(self, seconds: list, activity_type: str | None) -> dict:
+    def _hr_zones(
+        self, seconds: list[Any], activity_type: str | None
+    ) -> dict[str, Any]:
         """Minutes in each heart-rate zone, with the zone's bpm range where Garmin's zone settings are stored."""
-        zones = {
+        zones: dict[str, Any] = {
             f"z{i}": {"minutes": round(s / 60, 1) if s else 0}
             for i, s in enumerate(seconds, 1)
         }
@@ -446,7 +449,9 @@ class Tools:
             )
         return zones
 
-    def get_activity_track(self, activity_id: int, max_points: int = 500) -> dict:
+    def get_activity_track(
+        self, activity_id: int, max_points: int = 500
+    ) -> dict[str, Any]:
         row = self.db.one(
             "SELECT points FROM tracks WHERE activity_id = ?", (int(activity_id),)
         )
@@ -474,7 +479,7 @@ class Tools:
         record_fields: list[str] | None = None,
         include_laps: bool = False,
         include_events: bool = False,
-    ) -> dict:
+    ) -> dict[str, Any]:
         if not self.db.one(
             "SELECT id FROM activities WHERE id = ?", (int(activity_id),)
         ):
@@ -510,7 +515,7 @@ class Tools:
         start: str | None = None,
         end: str | None = None,
         limit: int = 100,
-    ) -> dict:
+    ) -> dict[str, Any]:
         kinds = [
             r["kind"]
             for r in self.db.query("SELECT DISTINCT kind FROM events ORDER BY kind")
@@ -533,7 +538,7 @@ class Tools:
             ],
         }
 
-    def get_snapshot(self, name: str) -> dict:
+    def get_snapshot(self, name: str) -> dict[str, Any]:
         row = self.db.one(
             "SELECT body, fetched_at FROM snapshots WHERE name = ?", (name,)
         )
@@ -558,7 +563,7 @@ class Tools:
             f"name must be one of: {', '.join(names) or '(none stored yet)'}"
         )
 
-    def query_sql(self, sql: str, max_rows: int = 200) -> dict:
+    def query_sql(self, sql: str, max_rows: int = 200) -> dict[str, Any]:
         statement = sql.strip().rstrip(";").strip()
         if ";" in statement:
             raise ToolError("one statement at a time")
@@ -572,7 +577,8 @@ class Tools:
             Exception
         ) as e:  # sqlite errors, including "not authorized" for anything but reading
             raise ToolError(f"SQL error: {e}") from e
-        return _cap(result)
+        capped: dict[str, Any] = _cap(result)
+        return capped
 
 
 # Helpers ----------------------------------------------------------------------
@@ -636,7 +642,7 @@ def _number(value: Any) -> float | None:
     )
 
 
-def _weather(weather: dict) -> dict:
+def _weather(weather: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, name in _WEATHER_F:
         if _number(weather.get(key)) is not None:
@@ -690,8 +696,12 @@ def _zone_floors(
                 and str(entry.get("sport") or "DEFAULT").upper() != sport
             ):
                 continue
-            floors = [_number(entry.get(f"zone{i}Floor")) for i in range(1, 6)]
-            if all(f is not None for f in floors):
+            floors = [
+                f
+                for f in (_number(entry.get(f"zone{i}Floor")) for i in range(1, 6))
+                if f is not None
+            ]
+            if len(floors) == 5:
                 top = _number(entry.get("maxHeartRateUsed"))
                 return [int(f) for f in floors], int(top) if top else None
     return None
@@ -705,7 +715,7 @@ def _iso_ts(ts: Any) -> str | None:
     )
 
 
-def _loads(text: str) -> dict:
+def _loads(text: str) -> dict[str, Any]:
     try:
         value = json.loads(text)
     except (TypeError, ValueError):
@@ -725,11 +735,11 @@ def _cap(value: Any) -> Any:
     }
 
 
-def _bucket(points: list, interval: int) -> list:
+def _bucket(points: list[Any], interval: int) -> list[Any]:
     """[[minute, value], ...] averaged into steps of `interval` minutes, each labelled with its start."""
     if interval <= 1:
         return points
-    sums: dict[int, list] = {}
+    sums: dict[int, list[Any]] = {}
     for minute, value in points:
         if value is None:
             continue
@@ -743,7 +753,7 @@ def _bucket(points: list, interval: int) -> list:
     return out
 
 
-def _night(data: dict, interval: int = 1) -> dict:
+def _night(data: dict[str, Any], interval: int = 1) -> dict[str, Any]:
     start, offset = data.get("start"), data.get("offset_min") or 0
     local_start = (start or 0) / 60 + offset
 
@@ -784,17 +794,18 @@ def _night(data: dict, interval: int = 1) -> dict:
     return out
 
 
-def _as_list(data: Any, *keys: str) -> list:
+def _as_list(data: Any, *keys: str) -> list[Any]:
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
         for key in keys:
-            if isinstance(data.get(key), list):
-                return data[key]
+            value = data.get(key)
+            if isinstance(value, list):
+                return value
     return []
 
 
-def _laps(splits: Any) -> list[dict]:
+def _laps(splits: Any) -> list[dict[str, Any]]:
     laps = []
     for i, lap in enumerate(_as_list(splits, "lapDTOs", "laps"), 1):
         if not isinstance(lap, dict):
@@ -815,7 +826,7 @@ def _laps(splits: Any) -> list[dict]:
     return laps
 
 
-def _sets(answer: Any) -> list[dict]:
+def _sets(answer: Any) -> list[dict[str, Any]]:
     sets = []
     for entry in _as_list(answer, "exerciseSets"):
         if (
@@ -840,20 +851,22 @@ def _sets(answer: Any) -> list[dict]:
     return sets
 
 
-def _samples(details: Any, max_samples: int) -> dict:
+def _samples(details: Any, max_samples: int) -> dict[str, Any]:
     """Garmin's per-activity samples (from get_activity_details), thinned, one list per channel."""
     if not isinstance(details, dict):
         return {}
     descriptors = details.get("metricDescriptors") or []
-    index = {
-        d.get("key"): d.get("metricsIndex") for d in descriptors if isinstance(d, dict)
+    index: dict[Any, int] = {
+        d.get("key"): d["metricsIndex"]
+        for d in descriptors
+        if isinstance(d, dict) and isinstance(d.get("metricsIndex"), int)
     }
-    rows = [
+    metrics = [
         m.get("metrics")
         for m in details.get("activityDetailMetrics") or []
         if isinstance(m, dict)
     ]
-    rows = [r for r in rows if isinstance(r, list)]
+    rows: list[list[Any]] = [r for r in metrics if isinstance(r, list)]
     if not rows:
         return {}
     step = max(1, -(-len(rows) // max(10, int(max_samples))))

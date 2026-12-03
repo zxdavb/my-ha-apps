@@ -44,7 +44,7 @@ class Entity:
     device_class: str | None = None
     state_class: str | None = None
     icon: str | None = None
-    attributes: dict | None = None
+    attributes: dict[str, Any] = dataclasses.field(default_factory=dict)
     diagnostic: bool = False
     component: str = "sensor"
     precision: int | None = (
@@ -119,7 +119,7 @@ def _label(phrase: Any) -> str | None:
 
 
 def build_entities(
-    src: Sources, status: dict | None = None, today: dt.date | None = None
+    src: Sources, status: dict[str, Any] | None = None, today: dt.date | None = None
 ) -> list[Entity]:
     """Every entity, with its current value. `status` carries the apps' health (see server.py)."""
     today = today or dt.date.today()
@@ -239,7 +239,7 @@ def build_entities(
     return out
 
 
-def _pick(record: dict, words: tuple[str, ...]) -> float | None:
+def _pick(record: dict[str, Any], words: tuple[str, ...]) -> float | None:
     """A record's first number whose name has one of `words` in it (for answers not yet fully known)."""
     for word in words:
         for key, value in record.items():
@@ -366,7 +366,7 @@ def _plan(src: Sources) -> list[Entity]:
     return out
 
 
-def _health(src: Sources, status: dict) -> list[Entity]:
+def _health(src: Sources, status: dict[str, Any]) -> list[Entity]:
     try:
         progress = src.db.query("SELECT dataset, last_fetch, last_error FROM progress")
         newest_day = src.db.scalar("SELECT MAX(day) FROM daily")
@@ -478,8 +478,9 @@ class MqttPublisher:
             client = self._factory()
         else:
             import paho.mqtt.client as mqtt
+            from paho.mqtt.enums import CallbackAPIVersion
 
-            client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=PREFIX)
+            client = mqtt.Client(CallbackAPIVersion.VERSION2, client_id=PREFIX)
         if self.username:
             client.username_pw_set(self.username, self.password)
         client.will_set(AVAILABILITY, "offline", qos=1, retain=True)
@@ -490,7 +491,14 @@ class MqttPublisher:
         client.loop_start()
         self.client = client
 
-    def _on_connect(self, client, userdata, flags, reason, properties=None) -> None:
+    def _on_connect(
+        self,
+        client: Any,
+        userdata: Any,
+        flags: Any,
+        reason: Any,
+        properties: Any = None,
+    ) -> None:
         if getattr(reason, "is_failure", False):
             self.last_error = f"MQTT broker refused the connection: {reason}"
             logger.warning(self.last_error)
@@ -503,10 +511,17 @@ class MqttPublisher:
         self.connected.set()
         logger.info("Connected to the MQTT broker %s:%s", self.host, self.port)
 
-    def _on_disconnect(self, client, userdata, flags, reason, properties=None) -> None:
+    def _on_disconnect(
+        self,
+        client: Any,
+        userdata: Any,
+        flags: Any,
+        reason: Any,
+        properties: Any = None,
+    ) -> None:
         self.connected.clear()
 
-    def device(self) -> dict:
+    def device(self) -> dict[str, Any]:
         return {
             "identifiers": [PREFIX],
             "name": "Garmin Connect (MCP)",
@@ -515,7 +530,7 @@ class MqttPublisher:
             "sw_version": self.version,
         }
 
-    def config(self, entity: Entity) -> dict:
+    def config(self, entity: Entity) -> dict[str, Any]:
         topic = f"{PREFIX}/{entity.key}"
         config: dict[str, Any] = {
             "name": entity.name,
@@ -588,7 +603,7 @@ class MqttPublisher:
             self.client.loop_stop()
             self.client.disconnect()
 
-    def status(self) -> dict:
+    def status(self) -> dict[str, Any]:
         return {
             "broker": f"{self.host}:{self.port}",
             "connected": self.connected.is_set(),

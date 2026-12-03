@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -15,6 +16,9 @@ import anyio
 from mcp.server.fastmcp import FastMCP
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .extras import Collector, ExtraStore
 from .fitstore import FitStore
@@ -54,10 +58,12 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
         json_response=True,
     )
 
-    def tool(annotations: ToolAnnotations = READ_ONLY):
-        def decorator(fn):
+    def tool(
+        annotations: ToolAnnotations = READ_ONLY,
+    ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
             @functools.wraps(fn)
-            async def run(*args, **kwargs):
+            async def run(*args: Any, **kwargs: Any) -> TextContent:
                 result = await anyio.to_thread.run_sync(
                     functools.partial(fn, *args, **kwargs)
                 )
@@ -74,19 +80,19 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
         return decorator
 
     @tool()
-    def get_status() -> dict:
+    def get_status() -> dict[str, Any]:
         """How fresh the data is: last update from Garmin, each data set's coverage and errors, database size,
         and the state of the activity-file store and the official API."""
         return tools.get_status()
 
     @tool()
-    def describe_database() -> dict:
+    def describe_database() -> dict[str, Any]:
         """Tables and columns of the database, with notes, plus the stored intraday kinds, event kinds and
         snapshot names. Read this before writing SQL for query_sql."""
         return tools.describe_database()
 
     @tool()
-    def list_metrics() -> list:
+    def list_metrics() -> list[Any]:
         """Every daily metric stored, with its meaning, unit, number of days and first/last day."""
         return tools.list_metrics()
 
@@ -110,12 +116,12 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
             Literal["avg", "sum", "min", "max", "count"],
             Field(description="How to combine days in a bucket"),
         ] = "avg",
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Daily values of one or more metrics over a period, optionally per week (Monday start), month or year."""
         return tools.get_daily_series(metrics, start, end, bucket, stat)
 
     @tool()
-    def get_day(day: Annotated[str, Field(description="YYYY-MM-DD")]) -> dict:
+    def get_day(day: Annotated[str, Field(description="YYYY-MM-DD")]) -> dict[str, Any]:
         """Everything stored for one day: all daily metrics, its activities, events (weigh-ins, ...) and which
         intraday curves exist."""
         return tools.get_day(day)
@@ -142,7 +148,7 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
                 ),
             ),
         ] = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Readings through one day (local time), or one night's sleep stages and readings."""
         return tools.get_intraday(kind, day, interval_min)
 
@@ -161,7 +167,7 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
         min_duration_min: float | None = None,
         order: Literal["newest", "oldest", "longest", "farthest", "hardest"] = "newest",
         limit: Annotated[int, Field(ge=1, le=500)] = 50,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Find activities. Returns a summary row per activity (distance km, duration min, heart rate, load,
         training effect) and the activity types in the database."""
         return tools.search_activities(
@@ -185,7 +191,7 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
             ),
         ] = False,
         max_samples: Annotated[int, Field(ge=10, le=2000)] = 300,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """One activity: summary, minutes in each heart-rate zone (with bpm ranges), laps, strength sets,
         weather (°C, km/h), optionally samples through it."""
         return tools.get_activity(activity_id, include_samples, max_samples)
@@ -193,7 +199,7 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
     @tool()
     def get_activity_track(
         activity_id: int, max_points: Annotated[int, Field(ge=10, le=5000)] = 500
-    ) -> dict:
+    ) -> dict[str, Any]:
         """The GPS track of an activity as [latitude, longitude] points, thinned."""
         return tools.get_activity_track(activity_id, max_points)
 
@@ -217,7 +223,7 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
                 description="List the file's events (timer start/stop, ...), not just count them"
             ),
         ] = False,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """The activity's original FIT file: sessions, laps (main fields), device, the fields it recorded,
         optionally records. Values are plain numbers with their units listed once under `units`.
         Downloaded once from Garmin's official API, then kept."""
@@ -241,7 +247,7 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
         start: str | None = None,
         end: str | None = None,
         limit: Annotated[int, Field(ge=1, le=1000)] = 100,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Dated records of one kind, newest first: weigh-ins, blood pressure, badges, ECGs, glucose, races, ..."""
         return tools.list_events(kind, start, end, limit)
 
@@ -272,7 +278,7 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
             ),
         ],
         max_rows: Annotated[int, Field(ge=1, le=2000)] = 200,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Run one read-only SQL query on the database (see describe_database). Anything but reading is refused."""
         return tools.query_sql(sql, max_rows)
 
@@ -282,11 +288,11 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
 class BearerGate:
     """Requires "Authorization: Bearer <token>" on every request except /healthz."""
 
-    def __init__(self, app, token: str):
+    def __init__(self, app: ASGIApp, token: str) -> None:
         self.app = app
         self.token = token.encode()
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and scope.get("path") != "/healthz":
             header = dict(scope.get("headers") or []).get(b"authorization", b"")
             scheme, _, value = header.partition(b" ")
@@ -387,13 +393,12 @@ def main() -> None:
     else:
         fits.backfill_note = "off (app option)"
 
-    from starlette.responses import PlainTextResponse
-
-    @mcp.custom_route("/healthz", methods=["GET"])
-    async def healthz(_request):
+    async def healthz(_request: Request) -> PlainTextResponse:
         return PlainTextResponse("ok")
 
-    app = mcp.streamable_http_app()
+    mcp.custom_route("/healthz", methods=["GET"])(healthz)
+
+    app: ASGIApp = mcp.streamable_http_app()
     if token:
         app = BearerGate(app, token)
     else:
@@ -416,7 +421,9 @@ def main() -> None:
 PUBLISH_EVERY_S = 300
 
 
-def health(fits: FitStore, api: PersonalApi, collector: Collector | None) -> dict:
+def health(
+    fits: FitStore, api: PersonalApi, collector: Collector | None
+) -> dict[str, Any]:
     """What the Home Assistant health entities show, besides the databases' own state."""
     problems = []
     if api.configured and api.last_error:

@@ -1,0 +1,12 @@
+# Settings for the development tools only (the app is built by the Dockerfile, not from here).
+
+[tool.mypy]
+strict = true
+files = ["mcp/garmin_mcp_server", "tests", "upstream.py"]
+mypy_path = ["mcp", "tests"]
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+# No type information published for fitparse
+module = ["fitparse", "fitparse.*"]
+ignore_missing_imports = true
