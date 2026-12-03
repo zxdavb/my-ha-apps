@@ -35,7 +35,11 @@ configuration:
       to see it); clear it and restart the app for a new one. personal_api_key: your Garmin Connect Personal
       API key (Garmin Connect > Settings > Personal API Key), used only to fetch activity FIT files; without
       it FIT files are unavailable and everything else still works. fit_backfill: slowly download every
-      activity''s FIT file in the background, one every fit_backfill_interval_seconds. debug_logging:
-      more detail in the log.'
+      activity''s FIT file in the background, one every fit_backfill_interval_seconds. extras: also fetch
+      what the Garmin Connect app doesn''t (training load balance, running tolerance, stamina, FTP and
+      power-to-weight history, detected movement, the workout calendar and training plan, paired sensors),
+      read-only with the app''s sign-in; recent data every extras_interval_minutes, history going back
+      extras_history_days (0: none). mqtt: publish Home Assistant entities through the Mosquitto broker
+      app. debug_logging: more detail in the log.'
 network:
   8020/tcp: MCP HTTP endpoint (/mcp), bearer token in mcp.http_token

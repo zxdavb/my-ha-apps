@@ -1,4 +1,6 @@
-# The MCP server's own dependencies (the Garmin Connect app's are in its requirements.txt).
+# The MCP server's own dependencies (the Garmin Connect app's are in its requirements.txt; garminconnect,
+# which unofficial.py uses for the extras, comes from there).
 mcp>=1.28.1,<2
 fitparse==1.2.0
 requests>=2.32
+paho-mqtt>=2.1,<3

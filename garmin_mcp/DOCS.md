@@ -1,6 +1,6 @@
 # Home Assistant App: My Garmin Connect
 
-This app is [cyberjunky's Garmin Connect app](https://github.com/cyberjunky/home-assistant-apps/tree/main/app-garminconnect), built from source with no changes to its code, plus a **read-only MCP server** so an AI assistant can use your Garmin history.
+This app is [cyberjunky's Garmin Connect app](https://github.com/cyberjunky/home-assistant-apps/tree/main/app-garminconnect), built from source with no changes to its code, plus a **read-only MCP server** so an AI assistant can use your Garmin history, plus **extras** the Garmin Connect app doesn't collect, which are also published to Home Assistant as entities.
 
 The Garmin Connect app downloads your whole Garmin history into a database on your Home Assistant and keeps it up to date. Its dashboard is the **Garmin** panel in the sidebar, and its own documentation is in [its repository](https://github.com/cyberjunky/home-assistant-apps/blob/main/app-garminconnect/DOCS.md).
 
@@ -10,13 +10,16 @@ The Garmin Connect app downloads your whole Garmin history into a database on yo
 Garmin Connect app (cyberjunky, unchanged)    MCP server (this app's addition)
   dashboard, sign-in, collector                 port 8020, /mcp
   unofficial Garmin API ──▶ /data/garmin.db ◀── reads only
+  sign-in: /data/garmin/garmin_tokens.json ◀─── reads only, for the extras
+                                                extras ──▶ /data/mcp/mcp.db ──▶ MQTT ──▶ Home Assistant entities
                                                 FIT files: Garmin's official Personal API
                                                 ──▶ /data/mcp/fit (kept; not in backups)
 ```
 
 - **Most questions are answered from the database.** The MCP server never writes to it, and never uses the Garmin Connect app's login.
 - **Activity FIT files are not in the database.** The MCP server downloads each one once from Garmin's **official Personal API** and keeps it. A background task also works through all your activities slowly, so eventually every file is kept.
-- **Anything else the database doesn't hold is reported as not available.** There is no fallback to Garmin's unofficial API.
+- **Extras are fetched with the Garmin Connect app's sign-in, read-only.** See [Extras](#extras).
+- **Anything else is reported as not available.**
 
 ## Setup
 
@@ -30,6 +33,7 @@ Garmin Connect app (cyberjunky, unchanged)    MCP server (this app's addition)
    ```
 3. **Personal API key (`mcp.personal_api_key`), optional:** paste your Garmin Connect Personal API key, from Garmin Connect → Settings → Personal API Key. It is only used to fetch FIT files; without it everything else still works. Keys last 30–365 days, and Garmin emails about a week before yours expires.
 4. **Connect your AI client** to `http://<home-assistant-host>:8020/mcp`, sending `Authorization: Bearer <your token>`.
+5. **Home Assistant entities, optional:** install the **Mosquitto broker** app and the MQTT integration (Home Assistant offers it once the broker runs). This app finds the broker by itself; the entities appear under the device **Garmin Connect (MCP)**.
 
 ## Tools
 
@@ -45,7 +49,7 @@ Garmin Connect app (cyberjunky, unchanged)    MCP server (this app's addition)
 | `get_activity_track` | GPS track points |
 | `get_activity_fit` | The original FIT file: sessions, laps (main fields; `include_laps` for all), device, recorded fields, optional records; events only with `include_events`. Units are listed once. Fetched once, then kept |
 | `list_events` | Weigh-ins, blood pressure, badges, ECGs and other dated records |
-| `get_snapshot` | Personal records, gear, devices, lifetime totals, goals, zones, workouts |
+| `get_snapshot` | Personal records, gear, devices, lifetime totals, goals, zones, workouts; and the extras' now values (training load balance, scheduled workouts with steps, training plan, plan adherence, paired sensors, stamina, running tolerance, power-to-weight) |
 | `describe_database` | Tables, columns and notes, for SQL |
 | `query_sql` | One read-only SQL query; `unpack(column)` reads the compressed JSON columns |
 
@@ -61,12 +65,56 @@ The Garmin Connect app's own options (update interval, history, data sets, log l
 | `mcp.personal_api_key` | empty | Garmin Personal API key, for FIT files. |
 | `mcp.fit_backfill` | `true` | Download every activity's FIT file in the background. |
 | `mcp.fit_backfill_interval_seconds` | `120` | One file per this many seconds. After a Garmin rate limit (HTTP 429) the backfill waits an hour; if the key is refused, it waits 6 hours. |
+| `mcp.extras` | `true` | Fetch the [extras](#extras). |
+| `mcp.extras_interval_minutes` | `60` | How often recent extras are fetched. |
+| `mcp.extras_history_days` | `365` | How far back the extras' history goes, filled in one request a minute. `0`: no history. |
+| `mcp.mqtt` | `true` | Publish [Home Assistant entities](#home-assistant-entities) over MQTT. |
 | `mcp.debug_logging` | `false` | More detail in the log. |
+
+## Extras
+
+The Garmin Connect app doesn't collect everything Garmin has. The MCP server fetches these too:
+
+| Extra | Where it shows |
+|---|---|
+| Training load balance: low aerobic, high aerobic and anaerobic load over 4 weeks, each with Garmin's target range, and its verdict | metrics `load_low_aerobic` (and `_min`/`_max`), ...; snapshot `training_load_balance` |
+| Optimal range of the chronic load | metrics `load_chronic_min`, `load_chronic_max` |
+| Running tolerance | metrics `running_tolerance.<field>`; snapshot `running_tolerance` |
+| Stamina (running) | metrics `stamina.<field>`; snapshot `stamina` |
+| FTP history, running and cycling | metrics `ftp_running.<field>`, `ftp_cycling.<field>` |
+| Power-to-weight history, every sport, and the latest FTP per sport | metrics `ptw_<sport>.<field>`; snapshot `power_to_weight` |
+| Movement the watch detected on its own | metrics `moves_detected`, `moves_detected_min` |
+| Workout calendar, Garmin Coach sessions included, with steps and targets of today's and the next workout | snapshot `scheduled_workouts` |
+| How many planned workouts of the last 4 weeks were done | snapshot `plan_adherence` |
+| The training plan's detail: week, days left, phase | snapshot `training_plan` |
+| The planned workout the latest activity followed | snapshot `last_workout_followed` |
+| Paired sensors (heart-rate straps, ...) and their batteries | snapshot `paired_sensors` |
+| The watch's last sync | snapshot `last_sync` |
+
+**The sign-in is only ever read.** The extras use the Garmin Connect app's saved sign-in (`/data/garmin/garmin_tokens.json`) and only make GET requests. The MCP server never renews the sign-in and never writes that file: renewing it would use up the token the app relies on. When the token is due for renewal, the extras wait until the app has renewed it (it does so about 15 minutes before it expires). Requests are at least 3 seconds apart; after a Garmin rate limit (HTTP 429) the extras wait an hour.
+
+Recent data is fetched every hour; history is filled in backwards one request a minute, up to a year. `get_status` → `extras` shows each data set's last fetch and error.
+
+**Some of these answers are not documented** by Garmin or by python-garminconnect: running tolerance, stamina, the FTP and power-to-weight history, detected movement. Each answer is kept as Garmin sent it (`extra.extra_raw`), and every number in it is stored under Garmin's own field name, so nothing is lost while the meaning is learnt.
+
+## Home Assistant entities
+
+With the Mosquitto broker app running, the app publishes these entities (MQTT discovery) under one device, **Garmin Connect (MCP)**. Values are sent every 5 minutes, and at once when the extras have new data. Entity IDs start with `sensor.garmin_` / `binary_sensor.garmin_`.
+
+1. **Training load:** low aerobic, high aerobic and anaerobic load (4 weeks, with target ranges), load balance verdict, acute load, chronic load (with optimal range), acute:chronic ratio, training load over 7 days and 4 weeks (by training effect).
+2. **Running:** running tolerance, stamina potential, race predictions (5K, 10K, half, marathon), lactate threshold heart rate and pace, FTP and power-to-weight per sport, VO2 max (precise), running economy.
+3. **Cycling and swimming:** cycling ability, critical swim speed (when Garmin has them).
+4. **Plan and workouts:** today's workout and the next one (with steps), training plan, planned workouts done (4 weeks), last workout followed, goal race and its projected time.
+5. **Sensors and devices:** a battery level and a low-battery binary sensor for each paired sensor; when the watch last synced.
+6. **The app's health** (diagnostic): problem (on when something needs attention; the problems are in its attributes), last update from Garmin, newest daily data, newest activity, extras state, activities without a FIT file.
+7. **Detected movement:** today and yesterday.
+
+A sensor that is no longer paired is removed from Home Assistant. Entities you don't want can be disabled in Home Assistant.
 
 ## Data and backups
 
 - `/data/garmin.db`: the Garmin Connect app's database. It is included in Home Assistant backups.
-- `/data/mcp/mcp.db`: the FIT store's index. It is small and included in backups.
+- `/data/mcp/mcp.db`: the FIT store's index and the extras. It is small and included in backups.
 - `/data/mcp/fit/`: the FIT files. They are excluded from backups because each can be fetched again. Expect roughly 0.1–1 MB per activity.
 
 ## Notes
@@ -74,3 +122,4 @@ The Garmin Connect app's own options (update interval, history, data sets, log l
 - Not affiliated with Garmin. The Garmin Connect app uses the same services as Garmin's own apps, through python-garminconnect. The Personal API is Garmin's official API for your own data, and its key is for your own use.
 - **Not tested against a real account yet:** the Personal API's FIT download (`/download-service/files/activity/{id}`). It comes from a community client; check `get_status` → `activity_files` after setting the key.
 - Only one Garmin account per app.
+- **Lactate threshold pace** reads Garmin's stored speed as tens of m/s. This is inferred, not documented: taken as m/s, a stored 0.3556 would be a pace of 47 min/km, which can't be right next to race predictions of about 4:20 /km; as tens of m/s it is 4:41 /km. The entity's attributes show Garmin's raw value.

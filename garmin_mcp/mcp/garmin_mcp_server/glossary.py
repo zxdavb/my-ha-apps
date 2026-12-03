@@ -121,6 +121,22 @@ METRICS: dict[str, tuple[str, str]] = {
     "cycling_ability.anaerobicCapacity": (
         "Cycling ability: anaerobic capacity rating (see aerobicEndurance). Scale not confirmed from the data",
         "score (scale unconfirmed)"),
+    # Extras: fetched by the MCP server itself with the app's sign-in (extras.py), not by the app
+    "load_low_aerobic": ("Low aerobic training load over the last 4 weeks (training load balance)", "load"),
+    "load_low_aerobic_min": ("Low aerobic load: lower end of Garmin's target range", "load"),
+    "load_low_aerobic_max": ("Low aerobic load: upper end of Garmin's target range", "load"),
+    "load_high_aerobic": ("High aerobic training load over the last 4 weeks (training load balance)", "load"),
+    "load_high_aerobic_min": ("High aerobic load: lower end of Garmin's target range", "load"),
+    "load_high_aerobic_max": ("High aerobic load: upper end of Garmin's target range", "load"),
+    "load_anaerobic": ("Anaerobic training load over the last 4 weeks (training load balance)", "load"),
+    "load_anaerobic_min": ("Anaerobic load: lower end of Garmin's target range", "load"),
+    "load_anaerobic_max": ("Anaerobic load: upper end of Garmin's target range", "load"),
+    "load_chronic_min": ("Chronic load: lower end of Garmin's optimal range", "load"),
+    "load_chronic_max": ("Chronic load: upper end of Garmin's optimal range", "load"),
+    "fitness_trend": ("Fitness trend code from training status (Garmin's numeric code)", "code"),
+    "moves_detected": ("Movement the watch detected on its own (not recorded as activities)", "count"),
+    "moves_detected_min": ("Minutes of movement the watch detected on its own (unit read from Garmin's answer;"
+                           " not confirmed)", "min"),
 }
 
 # Other fields of the performance data sets, named <set>.<Garmin field>
@@ -128,6 +144,11 @@ _PREFIXES = {
     "running_economy.": "Running economy",
     "cycling_ability.": "Cycling ability",
     "critical_swim_speed.": "Critical swim speed",
+    # Extras (extras.py): Garmin's own field names, shapes not documented anywhere
+    "running_tolerance.": "Running tolerance",
+    "stamina.": "Stamina (running)",
+    "ftp_running.": "Running FTP history",
+    "ftp_cycling.": "Cycling FTP history",
 }
 
 _SUFFIX_UNITS = (
@@ -152,6 +173,10 @@ def describe(metric: str) -> dict[str, str]:
             field = metric[len(prefix):]
             return {"description": f"{name}: Garmin's field '{field}' (meaning and unit not confirmed from the data)",
                     "unit": ""}
+    if metric.startswith("ptw_") and "." in metric:
+        sport, field = metric[4:].split(".", 1)
+        return {"description": f"Power-to-weight history, {sport.replace('_', ' ')}: Garmin's field '{field}'"
+                               " (meaning and unit not confirmed from the data)", "unit": ""}
     unit = next((u for suffix, u in _SUFFIX_UNITS if metric.endswith(suffix)), "")
     if metric.startswith("kcal_"):
         unit = "kcal"

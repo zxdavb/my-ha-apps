@@ -20,6 +20,37 @@ GARMIN_MCP_FIT_BACKFILL_SECONDS="$(bashio::config 'mcp.fit_backfill_interval_sec
 GARMIN_MCP_DEBUG="$(bool 'mcp.debug_logging')"
 export GARMIN_MCP_FIT_BACKFILL GARMIN_MCP_FIT_BACKFILL_SECONDS GARMIN_MCP_DEBUG
 
+# An option's value, or the default when it is not set (an install from before the option existed)
+opt() {
+    local value
+    value="$(bashio::config "$1")"
+    if [ -z "${value}" ] || [ "${value}" = "null" ]; then echo "$2"; else echo "${value}"; fi
+}
+
+# Extras: data the Garmin Connect app doesn't collect, fetched with its sign-in (read-only)
+GARMIN_MCP_EXTRAS="$(opt 'mcp.extras' true)"
+GARMIN_MCP_EXTRAS_MINUTES="$(opt 'mcp.extras_interval_minutes' 60)"
+GARMIN_MCP_EXTRAS_HISTORY_DAYS="$(opt 'mcp.extras_history_days' 365)"
+export GARMIN_MCP_EXTRAS GARMIN_MCP_EXTRAS_MINUTES GARMIN_MCP_EXTRAS_HISTORY_DAYS
+export GARMIN_TOKEN_FILE="/data/garmin/garmin_tokens.json"
+GARMIN_MCP_VERSION="$(bashio::addon.version)"
+export GARMIN_MCP_VERSION
+
+# Home Assistant entities over MQTT, with the broker the Supervisor provides (the Mosquitto broker app)
+GARMIN_MCP_MQTT="$(opt 'mcp.mqtt' true)"
+export GARMIN_MCP_MQTT
+if [ "${GARMIN_MCP_MQTT}" = "true" ]; then
+    if bashio::services.available "mqtt"; then
+        MQTT_HOST="$(bashio::services mqtt "host")"
+        MQTT_PORT="$(bashio::services mqtt "port")"
+        MQTT_USER="$(bashio::services mqtt "username")"
+        MQTT_PASSWORD="$(bashio::services mqtt "password")"
+        export MQTT_HOST MQTT_PORT MQTT_USER MQTT_PASSWORD
+    else
+        bashio::log.warning "No MQTT broker found: install the Mosquitto broker app for the Home Assistant entities."
+    fi
+fi
+
 if bashio::config.has_value 'mcp.http_token'; then
     GARMIN_MCP_HTTP_TOKEN="$(bashio::config 'mcp.http_token')"
 else

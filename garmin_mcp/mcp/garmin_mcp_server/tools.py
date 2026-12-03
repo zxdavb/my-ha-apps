@@ -50,9 +50,12 @@ def _round(value: Any, digits: int = 2) -> Any:
 
 
 class Tools:
-    def __init__(self, db: GarminDB, fits: FitStore):
+    def __init__(self, db: GarminDB, fits: FitStore, extras: Any = None, collector: Any = None, publisher: Any = None):
         self.db = db
         self.fits = fits
+        self.extras = extras  # extras.ExtraStore: the "now" values the extras keep
+        self.collector = collector  # extras.Collector, for its status
+        self.publisher = publisher  # publish.MqttPublisher, for its status
 
     # Overview --------------------------------------------------------------
 
@@ -87,6 +90,8 @@ class Tools:
                 "requests_since_start": self.fits.api.requests,
             },
             "activity_files": self.fits.stats(),
+            "extras": self.collector.status() if self.collector else "off",
+            "mqtt": self.publisher.status() if self.publisher else "off",
         }
 
     def describe_database(self) -> dict:
@@ -98,6 +103,13 @@ class Tools:
             events = [r[0] for r in db.execute("SELECT DISTINCT kind FROM events")]
             snapshots = [r[0] for r in db.execute("SELECT name FROM snapshots ORDER BY name")]
             raw = [dict(r) for r in db.execute("SELECT dataset, COUNT(*) AS answers FROM raw GROUP BY dataset")]
+            if self.db.has_extra:
+                for (name,) in db.execute("SELECT name FROM extra.sqlite_master WHERE type = 'table' ORDER BY name"):
+                    tables[f"extra.{name}"] = [f"{r[1]} {r[2]}" for r in db.execute(f"PRAGMA extra.table_info({name})")]
+                extra_raw = [dict(r) for r in db.execute(
+                    "SELECT dataset, COUNT(*) AS answers FROM extra.extra_raw GROUP BY dataset")]
+            else:
+                extra_raw = []
         return {
             "tables": tables,
             "notes": {
@@ -110,18 +122,28 @@ class Tools:
                 "events": "body = JSON text (weigh-ins, blood pressure, badges, ECG, ...).",
                 "snapshots": "Things that only exist as 'now' (gear, devices, records, lifetime totals); body compressed.",
                 "raw": "Every Garmin answer kept as it came, keyed (dataset, 'start_end'); body compressed.",
-                "compressed": "Compressed columns (raw.body, activities.body, activity_details.body, snapshots.body) are"
-                              " readable in query_sql with unpack(column), e.g. json_extract(unpack(body), '$.x').",
+                "compressed": "Compressed columns (raw.body, activities.body, activity_details.body, snapshots.body,"
+                              " extra.extra_raw.body) are readable in query_sql with unpack(column), e.g."
+                              " json_extract(unpack(body), '$.x').",
+                "extra": "The MCP server's own data, fetched with the app's sign-in (training load balance, running"
+                         " tolerance, stamina, FTP and power-to-weight history, detected movement, the workout"
+                         " calendar, training plan, paired sensors): extra.extra_daily (same shape as daily; its"
+                         " metrics are in list_metrics), extra.extra_current (now values, JSON text; get_snapshot"
+                         " reads them), extra.extra_raw (each answer as Garmin sent it), extra.extra_progress,"
+                         " extra.fit_files (the FIT file index).",
             },
             "intraday_kinds": intraday,
             "event_kinds": events,
             "snapshot_names": snapshots,
             "raw_answers_by_dataset": raw,
+            "extra_raw_answers_by_dataset": extra_raw,
+            "extra_now_values": sorted(self.extras.current_names()) if self.extras else [],
         }
 
     def list_metrics(self) -> list[dict]:
         rows = self.db.query(
-            "SELECT metric, COUNT(*) AS days, MIN(day) AS first_day, MAX(day) AS last_day FROM daily GROUP BY metric ORDER BY metric"
+            f"SELECT metric, COUNT(*) AS days, MIN(day) AS first_day, MAX(day) AS last_day FROM {self.db.daily_source()}"
+            " GROUP BY metric ORDER BY metric"
         )
         return [{**r, **glossary.describe(r["metric"])} for r in rows]
 
@@ -147,7 +169,7 @@ class Tools:
         }[bucket]
         marks = ",".join("?" * len(metrics))
         rows = self.db.query(
-            f"SELECT metric, {key} AS period, {stat.upper()}(value) AS value, COUNT(*) AS n FROM daily"
+            f"SELECT metric, {key} AS period, {stat.upper()}(value) AS value, COUNT(*) AS n FROM {self.db.daily_source()}"
             f" WHERE metric IN ({marks}) AND day >= ? AND day <= ? GROUP BY metric, period ORDER BY metric, period",
             (*metrics, first.isoformat(), last.isoformat()),
         )
@@ -168,7 +190,8 @@ class Tools:
 
     def get_day(self, day: str) -> dict:
         date = _date(day, "day").isoformat()
-        values = self.db.query("SELECT metric, value FROM daily WHERE day = ? ORDER BY metric", (date,))
+        values = self.db.query(f"SELECT metric, value FROM {self.db.daily_source()} WHERE day = ? ORDER BY metric",
+                               (date,))
         activities = self._activity_rows("WHERE day = ?", (date,), "start_ts", 50)
         events = self.db.query("SELECT kind, id, ts, body FROM events WHERE day = ? ORDER BY ts", (date,))
         intraday = [r["kind"] for r in self.db.query("SELECT kind FROM intraday WHERE day = ?", (date,))]
@@ -337,10 +360,14 @@ class Tools:
 
     def get_snapshot(self, name: str) -> dict:
         row = self.db.one("SELECT body, fetched_at FROM snapshots WHERE name = ?", (name,))
-        if not row:
-            names = [r["name"] for r in self.db.query("SELECT name FROM snapshots ORDER BY name")]
-            raise ToolError(f"name must be one of: {', '.join(names) or '(none stored yet)'}")
-        return {"name": name, "fetched": _iso_ts(row["fetched_at"]), "data": _cap(unpack(row["body"]))}
+        if row:
+            return {"name": name, "fetched": _iso_ts(row["fetched_at"]), "data": _cap(unpack(row["body"]))}
+        extra = self.extras.current_names() if self.extras else {}
+        if name in extra:
+            return {"name": name, "fetched": _iso_ts(extra[name]), "source": "extras (fetched by the MCP server)",
+                    "data": _cap(self.extras.current(name))}
+        names = [r["name"] for r in self.db.query("SELECT name FROM snapshots ORDER BY name")] + sorted(extra)
+        raise ToolError(f"name must be one of: {', '.join(names) or '(none stored yet)'}")
 
     def query_sql(self, sql: str, max_rows: int = 200) -> dict:
         statement = sql.strip().rstrip(";").strip()
