@@ -1,6 +1,8 @@
 import json
 import sqlite3
 import threading
+from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import FakeGarmin
@@ -11,7 +13,7 @@ from garmin_mcp_server.store import GarminDB
 from garmin_mcp_server.tools import ToolError, Tools
 
 
-def test_status(tools):
+def test_status(tools: Tools) -> None:
     status = tools.get_status()
     assert status["database"]["activities"] == 2
     assert (
@@ -21,13 +23,13 @@ def test_status(tools):
     assert 9 <= status["minutes_since_last_update"] <= 11
 
 
-def test_metrics_include_unknown_names(tools):
+def test_metrics_include_unknown_names(tools: Tools) -> None:
     metrics = {m["metric"]: m for m in tools.list_metrics()}
     assert metrics["hr_resting"]["unit"] == "bpm" and metrics["hr_resting"]["days"] == 3
     assert metrics["new_metric_s"]["unit"] == "s"
 
 
-def test_series_buckets(tools):
+def test_series_buckets(tools: Tools) -> None:
     day = tools.get_daily_series(["hr_resting"], "2026-01-01", "2026-12-31")
     assert day["metrics"]["hr_resting"]["points"] == [
         ["2026-01-01", 50.0],
@@ -50,7 +52,7 @@ def test_series_buckets(tools):
         tools.get_daily_series(["steps"], "2026-02-01", "2026-01-01")
 
 
-def test_day_and_intraday(tools):
+def test_day_and_intraday(tools: Tools) -> None:
     day = tools.get_day("2026-01-01")
     assert day["metrics"]["steps"]["value"] == 10000
     assert day["activities"][0]["id"] == 111 and day["events"][0]["kind"] == "weight"
@@ -62,7 +64,7 @@ def test_day_and_intraday(tools):
     assert tools.get_intraday("stress", "2026-01-01")["available"] is False
 
 
-def test_activities(tools):
+def test_activities(tools: Tools) -> None:
     found = tools.search_activities(activity_type="running")
     assert found["matching"] == 1 and found["activities"][0]["distance_km"] == 10.0
     assert found["activities"][0]["calories"] == 700
@@ -99,14 +101,14 @@ def test_activities(tools):
         tools.get_activity(999)
 
 
-def test_events_snapshots(tools):
+def test_events_snapshots(tools: Tools) -> None:
     assert tools.list_events("weight")["events"][0]["weight"] == 76800
     with pytest.raises(ToolError, match="weight"):
         tools.list_events("nope")
     assert tools.get_snapshot("gear")["data"] == [{"displayName": "Shoes"}]
 
 
-def test_sql_reads_and_unpacks(tools):
+def test_sql_reads_and_unpacks(tools: Tools) -> None:
     result = tools.query_sql(
         "SELECT json_extract(unpack(body), '$[0].calendarDate') AS d FROM raw;"
     )
@@ -130,7 +132,9 @@ def test_sql_reads_and_unpacks(tools):
         "VACUUM",
     ],
 )
-def test_sql_refuses_anything_but_reading(tools, db_path, sql):
+def test_sql_refuses_anything_but_reading(
+    tools: Tools, db_path: Path, sql: str
+) -> None:
     with pytest.raises(ToolError):
         tools.query_sql(sql)
     assert (
@@ -139,7 +143,7 @@ def test_sql_refuses_anything_but_reading(tools, db_path, sql):
     )
 
 
-def test_sql_time_limit(tools, monkeypatch):
+def test_sql_time_limit(tools: Tools, monkeypatch: pytest.MonkeyPatch) -> None:
     original = tools.db.run_select
     monkeypatch.setattr(
         tools.db, "run_select", lambda sql, rows, timeout_s: original(sql, rows, 0.2)
@@ -150,7 +154,7 @@ def test_sql_time_limit(tools, monkeypatch):
         )
 
 
-def test_fit_fetched_once_and_kept(tools, tmp_path):
+def test_fit_fetched_once_and_kept(tools: Tools, tmp_path: Path) -> None:
     first = tools.get_activity_fit(111)
     assert first["available"] is True and first["file"] == "111.fit"
     assert (
@@ -179,13 +183,16 @@ def test_fit_fetched_once_and_kept(tools, tmp_path):
     assert len(token_posts) == 1 and token_posts[0][2] == "ApiKey good-key"
 
 
-def test_fit_missing_and_not_configured(tools, db_path, tmp_path):
+def test_fit_missing_and_not_configured(
+    tools: Tools, db_path: Path, tmp_path: Path
+) -> None:
     missing = tools.get_activity_fit(222)
     assert missing == {
         "available": False,
         "reason": "Garmin has no file for this activity",
     }
-    assert tools.fits.entry(222)["status"] == "none"
+    entry = tools.fits.entry(222)
+    assert entry is not None and entry["status"] == "none"
     db = GarminDB(db_path)
     no_key = Tools(
         db, FitStore(tmp_path / "other", PersonalApi(None, tmp_path / "t.json"), db)
@@ -193,7 +200,7 @@ def test_fit_missing_and_not_configured(tools, db_path, tmp_path):
     assert no_key.get_activity_fit(111)["available"] is False
 
 
-def test_bad_key(db_path, tmp_path, garmin_api):
+def test_bad_key(db_path: Path, tmp_path: Path, garmin_api: str) -> None:
     db = GarminDB(db_path)
     tools = Tools(
         db,
@@ -205,7 +212,7 @@ def test_bad_key(db_path, tmp_path, garmin_api):
     assert result["available"] is False and "401" in result["reason"]
 
 
-def test_backfill_fetches_all_then_stops(tools):
+def test_backfill_fetches_all_then_stops(tools: Tools) -> None:
     stop = threading.Event()
     thread = threading.Thread(
         target=tools.fits.backfill_forever, args=(0.01, stop), daemon=True
@@ -221,7 +228,7 @@ def test_backfill_fetches_all_then_stops(tools):
     assert len([r for r in FakeGarmin.requests if r[0] == "GET"]) == 2
 
 
-def test_backfill_pauses_on_rate_limit(tools):
+def test_backfill_pauses_on_rate_limit(tools: Tools) -> None:
     FakeGarmin.rate_limited = True
     stop = threading.Event()
     thread = threading.Thread(
@@ -237,7 +244,7 @@ def test_backfill_pauses_on_rate_limit(tools):
     assert len([r for r in FakeGarmin.requests if r[0] == "GET"]) == 1
 
 
-def test_database_is_never_written(tools, db_path):
+def test_database_is_never_written(tools: Tools, db_path: Path) -> None:
     before = db_path.read_bytes()
     (
         tools.get_status(),
@@ -248,7 +255,7 @@ def test_database_is_never_written(tools, db_path):
     assert db_path.read_bytes() == before
 
 
-def test_sleep_readings_averaged(tools):
+def test_sleep_readings_averaged(tools: Tools) -> None:
     default = tools.get_intraday("sleep", "2026-01-01")
     assert default["interval_min"] == 5 and len(default["heart_rate"]) == 96
     assert (
@@ -266,7 +273,7 @@ def test_sleep_readings_averaged(tools):
         tools.get_intraday("sleep", "2026-01-01", interval_min=0)
 
 
-def test_activity_numbers_rounded(tools):
+def test_activity_numbers_rounded(tools: Tools) -> None:
     for row in (
         tools.search_activities()["activities"][-1],
         tools.get_activity(111),
@@ -275,7 +282,7 @@ def test_activity_numbers_rounded(tools):
         assert row["aerobic_te"] == 3.6 and row["anaerobic_te"] == 2.4
 
 
-def test_hr_zones_without_zone_settings(db_path, tmp_path):
+def test_hr_zones_without_zone_settings(db_path: Path, tmp_path: Path) -> None:
     db = sqlite3.connect(db_path)
     db.execute("DELETE FROM snapshots WHERE name = 'heart_rate_zones'")
     db.commit()
@@ -287,7 +294,7 @@ def test_hr_zones_without_zone_settings(db_path, tmp_path):
     assert zones["z1"] == {"minutes": 10.0} and "note" not in zones
 
 
-def test_performance_metrics_described():
+def test_performance_metrics_described() -> None:
     for name in (
         "running_economy.score",
         "cycling_ability.aerobicCapacity",
@@ -298,7 +305,7 @@ def test_performance_metrics_described():
         assert "no description" not in glossary.describe(name)["description"]
 
 
-def test_fit_summary_is_compact(tools):
+def test_fit_summary_is_compact(tools: Tools) -> None:
     first = tools.get_activity_fit(
         111, include_records=True, max_records=10, record_fields=["heart_rate"]
     )
@@ -319,11 +326,11 @@ def test_fit_summary_is_compact(tools):
     assert len(text) < 10_000
 
 
-def test_server_answers_are_compact_json(tools):
+def test_server_answers_are_compact_json(tools: Tools) -> None:
     import anyio
     from garmin_mcp_server.server import build
 
-    async def call():
+    async def call() -> Any:
         return await build(tools, "127.0.0.1", 0).call_tool(
             "get_intraday", {"kind": "sleep", "day": "2026-01-01"}
         )
