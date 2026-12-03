@@ -59,13 +59,24 @@ WORKOUT_ITEM_TYPES = ("workout", "fbtAdaptiveWorkout")
 RATE_LIMIT_PAUSE_S = 3600
 TOKEN_WAIT_S = 300
 # Fields that are identifiers or timestamps, not measurements
-_NOT_MEASURES = re.compile(r"(Pk|PK|Id|ID|^id|^pk|[Vv]ersion|[Ss]equence|Timestamp(GMT|Local)?|^timestamp|Time(GMT|Local)"
-                           r"|Date|^date)$")
-_DATE_KEYS = ("calendarDate", "date", "startDate", "from", "fromDate", "measurementDate", "startTimestampLocal")
+_NOT_MEASURES = re.compile(
+    r"(Pk|PK|Id|ID|^id|^pk|[Vv]ersion|[Ss]equence|Timestamp(GMT|Local)?|^timestamp|Time(GMT|Local)"
+    r"|Date|^date)$"
+)
+_DATE_KEYS = (
+    "calendarDate",
+    "date",
+    "startDate",
+    "from",
+    "fromDate",
+    "measurementDate",
+    "startTimestampLocal",
+)
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
 
 # Reading answers ---------------------------------------------------------------
+
 
 def _day(value: Any) -> str | None:
     text = str(value or "")
@@ -78,18 +89,27 @@ def _is_number(value: Any) -> TypeGuard[int | float]:
 
 def measures(record: dict) -> dict[str, float]:
     """The numbers in a record that are measurements (not ids, versions or timestamps)."""
-    return {k: float(v) for k, v in record.items()
-            if _is_number(v) and not _NOT_MEASURES.search(k) and abs(v) < 1e11}
+    return {
+        k: float(v)
+        for k, v in record.items()
+        if _is_number(v) and not _NOT_MEASURES.search(k) and abs(v) < 1e11
+    }
 
 
 def scalars(record: Any) -> dict:
     """A record's plain fields (no nested objects), without empty ones."""
     if not isinstance(record, dict):
         return {}
-    return {k: v for k, v in record.items() if isinstance(v, (str, int, float, bool)) and v != ""}
+    return {
+        k: v
+        for k, v in record.items()
+        if isinstance(v, (str, int, float, bool)) and v != ""
+    }
 
 
-def dated_records(answer: Any, context: str | None = None, depth: int = 0) -> Iterator[tuple[str, dict, str | None]]:
+def dated_records(
+    answer: Any, context: str | None = None, depth: int = 0
+) -> Iterator[tuple[str, dict, str | None]]:
     """Every dict in an answer that has a date and measurements: (day, record, the key it was under)."""
     if depth > 5:
         return
@@ -97,7 +117,9 @@ def dated_records(answer: Any, context: str | None = None, depth: int = 0) -> It
         for item in answer:
             yield from dated_records(item, context, depth + 1)
     elif isinstance(answer, dict):
-        day = next((_day(answer.get(k)) for k in _DATE_KEYS if _day(answer.get(k))), None)
+        day = next(
+            (_day(answer.get(k)) for k in _DATE_KEYS if _day(answer.get(k))), None
+        )
         if day is None and context and _day(context):
             day = _day(context)  # maps keyed by date: {"2026-01-01": {...}}
         if day and measures(answer):
@@ -113,8 +135,15 @@ def _slug(text: Any) -> str:
 
 def _primary(entries: Any) -> dict:
     """The primary training device's entry of a {deviceId: {...}} map (Garmin's per-device answers)."""
-    values = [v for v in (entries.values() if isinstance(entries, dict) else entries or []) if isinstance(v, dict)]
-    return next((v for v in values if v.get("primaryTrainingDevice")), values[0] if values else {})
+    values = [
+        v
+        for v in (entries.values() if isinstance(entries, dict) else entries or [])
+        if isinstance(v, dict)
+    ]
+    return next(
+        (v for v in values if v.get("primaryTrainingDevice")),
+        values[0] if values else {},
+    )
 
 
 def _as_list(answer: Any, *keys: str) -> list:
@@ -132,12 +161,21 @@ def _as_list(answer: Any, *keys: str) -> list:
 
 def trim_step(step: dict) -> dict:
     """One workout step, flattened (a repeat group keeps its steps)."""
+
     def key(value: Any, name: str) -> Any:
         return value.get(name) if isinstance(value, dict) else None
 
-    if step.get("type") == "RepeatGroupDTO" or isinstance(step.get("workoutSteps"), list):
-        out = {"repeat": step.get("numberOfIterations"),
-               "steps": [trim_step(s) for s in step.get("workoutSteps") or [] if isinstance(s, dict)]}
+    if step.get("type") == "RepeatGroupDTO" or isinstance(
+        step.get("workoutSteps"), list
+    ):
+        out = {
+            "repeat": step.get("numberOfIterations"),
+            "steps": [
+                trim_step(s)
+                for s in step.get("workoutSteps") or []
+                if isinstance(s, dict)
+            ],
+        }
     else:
         out = {
             "type": key(step.get("stepType"), "stepTypeKey"),
@@ -154,21 +192,33 @@ def trim_step(step: dict) -> dict:
                 out.pop(name, None)
         if out.get("end") == "lap.button":
             out.pop("end_value", None)
-    return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in out.items() if v is not None}
+    return {
+        k: (round(v, 2) if isinstance(v, float) else v)
+        for k, v in out.items()
+        if v is not None
+    }
 
 
 def workout_steps(workout: dict) -> dict:
     steps = []
     for segment in workout.get("workoutSegments") or []:
         if isinstance(segment, dict):
-            steps += [trim_step(s) for s in segment.get("workoutSteps") or [] if isinstance(s, dict)]
-    out = {"estimated_distance_m": workout.get("estimatedDistanceInMeters"),
-           "estimated_duration_s": workout.get("estimatedDurationInSecs"),
-           "description": workout.get("description"), "steps": steps}
+            steps += [
+                trim_step(s)
+                for s in segment.get("workoutSteps") or []
+                if isinstance(s, dict)
+            ]
+    out = {
+        "estimated_distance_m": workout.get("estimatedDistanceInMeters"),
+        "estimated_duration_s": workout.get("estimatedDurationInSecs"),
+        "description": workout.get("description"),
+        "steps": steps,
+    }
     return {k: v for k, v in out.items() if v not in (None, [], "")}
 
 
 # Storage ---------------------------------------------------------------------------
+
 
 class ExtraStore:
     """The extra_* tables in /data/mcp/mcp.db."""
@@ -189,31 +239,49 @@ class ExtraStore:
 
     def put_raw(self, dataset: str, key: str, answer: Any) -> None:
         with self._lock, self._db() as db:
-            db.execute("INSERT OR REPLACE INTO extra_raw VALUES (?, ?, ?, ?)",
-                       (dataset, str(key), int(time.time()), zlib.compress(json.dumps(answer).encode())))
+            db.execute(
+                "INSERT OR REPLACE INTO extra_raw VALUES (?, ?, ?, ?)",
+                (
+                    dataset,
+                    str(key),
+                    int(time.time()),
+                    zlib.compress(json.dumps(answer).encode()),
+                ),
+            )
 
     def raw(self, dataset: str, key: str) -> tuple[Any, int] | None:
         with self._db() as db:
-            row = db.execute("SELECT body, fetched_at FROM extra_raw WHERE dataset = ? AND key = ?",
-                             (dataset, str(key))).fetchone()
+            row = db.execute(
+                "SELECT body, fetched_at FROM extra_raw WHERE dataset = ? AND key = ?",
+                (dataset, str(key)),
+            ).fetchone()
         return (unpack(row["body"]), row["fetched_at"]) if row else None
 
     def raw_keys(self, dataset: str) -> set[str]:
         with self._db() as db:
-            return {r[0] for r in db.execute("SELECT key FROM extra_raw WHERE dataset = ?", (dataset,))}
+            return {
+                r[0]
+                for r in db.execute(
+                    "SELECT key FROM extra_raw WHERE dataset = ?", (dataset,)
+                )
+            }
 
     def put_daily(self, rows: dict[tuple[str, str], float]) -> int:
         if not rows:
             return 0
         with self._lock, self._db() as db:
-            db.executemany("INSERT OR REPLACE INTO extra_daily VALUES (?, ?, ?)",
-                           [(metric, day, value) for (metric, day), value in rows.items()])
+            db.executemany(
+                "INSERT OR REPLACE INTO extra_daily VALUES (?, ?, ?)",
+                [(metric, day, value) for (metric, day), value in rows.items()],
+            )
         return len(rows)
 
     def latest(self, metric: str) -> tuple[str, float] | None:
         with self._db() as db:
-            row = db.execute("SELECT day, value FROM extra_daily WHERE metric = ? ORDER BY day DESC LIMIT 1",
-                             (metric,)).fetchone()
+            row = db.execute(
+                "SELECT day, value FROM extra_daily WHERE metric = ? ORDER BY day DESC LIMIT 1",
+                (metric,),
+            ).fetchone()
         return (row["day"], row["value"]) if row else None
 
     def latest_with_prefix(self, prefix: str) -> dict[str, tuple[str, float]]:
@@ -221,49 +289,90 @@ class ExtraStore:
         with self._db() as db:
             rows = db.execute(
                 "SELECT metric, day, value FROM extra_daily d WHERE metric LIKE ? || '%' AND day ="
-                " (SELECT MAX(day) FROM extra_daily e WHERE e.metric = d.metric)", (prefix,)).fetchall()
+                " (SELECT MAX(day) FROM extra_daily e WHERE e.metric = d.metric)",
+                (prefix,),
+            ).fetchall()
         return {r["metric"]: (r["day"], r["value"]) for r in rows}
 
     def put_current(self, name: str, value: Any) -> None:
         with self._lock, self._db() as db:
-            db.execute("INSERT OR REPLACE INTO extra_current VALUES (?, ?, ?)",
-                       (name, int(time.time()), json.dumps(value, default=str)))
+            db.execute(
+                "INSERT OR REPLACE INTO extra_current VALUES (?, ?, ?)",
+                (name, int(time.time()), json.dumps(value, default=str)),
+            )
 
     def current(self, name: str) -> Any:
         with self._db() as db:
-            row = db.execute("SELECT body FROM extra_current WHERE name = ?", (name,)).fetchone()
+            row = db.execute(
+                "SELECT body FROM extra_current WHERE name = ?", (name,)
+            ).fetchone()
         return json.loads(row["body"]) if row else None
 
     def current_names(self) -> dict[str, int]:
         with self._db() as db:
-            return {r[0]: r[1] for r in db.execute("SELECT name, fetched_at FROM extra_current ORDER BY name")}
+            return {
+                r[0]: r[1]
+                for r in db.execute(
+                    "SELECT name, fetched_at FROM extra_current ORDER BY name"
+                )
+            }
 
     def progress(self) -> dict[str, dict]:
         with self._db() as db:
-            return {r["dataset"]: dict(r) for r in db.execute("SELECT * FROM extra_progress ORDER BY dataset")}
+            return {
+                r["dataset"]: dict(r)
+                for r in db.execute("SELECT * FROM extra_progress ORDER BY dataset")
+            }
 
-    def note(self, dataset: str, error: str | None = None, oldest: str | None = None, done: bool | None = None,
-             fetched: bool = True) -> None:
+    def note(
+        self,
+        dataset: str,
+        error: str | None = None,
+        oldest: str | None = None,
+        done: bool | None = None,
+        fetched: bool = True,
+    ) -> None:
         with self._lock, self._db() as db:
-            db.execute("INSERT OR IGNORE INTO extra_progress (dataset) VALUES (?)", (dataset,))
+            db.execute(
+                "INSERT OR IGNORE INTO extra_progress (dataset) VALUES (?)", (dataset,)
+            )
             if fetched:
-                db.execute("UPDATE extra_progress SET last_fetch = ?, last_error = ? WHERE dataset = ?",
-                           (int(time.time()), error, dataset))
+                db.execute(
+                    "UPDATE extra_progress SET last_fetch = ?, last_error = ? WHERE dataset = ?",
+                    (int(time.time()), error, dataset),
+                )
             elif error is not None:
-                db.execute("UPDATE extra_progress SET last_error = ? WHERE dataset = ?", (error, dataset))
+                db.execute(
+                    "UPDATE extra_progress SET last_error = ? WHERE dataset = ?",
+                    (error, dataset),
+                )
             if oldest is not None:
-                db.execute("UPDATE extra_progress SET oldest = ? WHERE dataset = ?", (oldest, dataset))
+                db.execute(
+                    "UPDATE extra_progress SET oldest = ? WHERE dataset = ?",
+                    (oldest, dataset),
+                )
             if done is not None:
-                db.execute("UPDATE extra_progress SET done = ? WHERE dataset = ?", (int(done), dataset))
+                db.execute(
+                    "UPDATE extra_progress SET done = ? WHERE dataset = ?",
+                    (int(done), dataset),
+                )
 
 
 # Collecting -------------------------------------------------------------------------
 
+
 class Collector:
     """Fetches the extras: recent values every `interval_s`, history backwards one request per tick."""
 
-    def __init__(self, api: ConnectApi, store: ExtraStore, garmin_db: GarminDB, interval_s: float = 3600,
-                 history_days: int = 365, today: Callable[[], dt.date] = dt.date.today):
+    def __init__(
+        self,
+        api: ConnectApi,
+        store: ExtraStore,
+        garmin_db: GarminDB,
+        interval_s: float = 3600,
+        history_days: int = 365,
+        today: Callable[[], dt.date] = dt.date.today,
+    ):
         self.api = api
         self.store = store
         self.garmin_db = garmin_db
@@ -273,7 +382,9 @@ class Collector:
         self.paused_until = 0.0
         self.note = "starting"
         self.last_cycle = 0.0
-        self.changed = threading.Event()  # set after new data, so the MQTT publisher sends it at once
+        self.changed = (
+            threading.Event()
+        )  # set after new data, so the MQTT publisher sends it at once
         self._backfills: dict[str, tuple[int, Callable[[dt.date, dt.date], None]]] = {
             # dataset: (days per request, fetch(first day, last day))
             "training_status": (1, lambda a, b: self.training_status(b)),
@@ -286,59 +397,113 @@ class Collector:
 
     # One data set at a time ---------------------------------------------------------
 
-    def _get(self, dataset: str, key: str, path: str, params: dict | None = None) -> Any:
+    def _get(
+        self, dataset: str, key: str, path: str, params: dict | None = None
+    ) -> Any:
         answer = self.api.get(path, params)
         if answer is not None:
             self.store.put_raw(dataset, key, answer)
             if logger.isEnabledFor(logging.DEBUG):
-                shape = sorted(answer)[:30] if isinstance(answer, dict) else f"list of {len(answer)}" \
-                    if isinstance(answer, list) else type(answer).__name__
+                shape = (
+                    sorted(answer)[:30]
+                    if isinstance(answer, dict)
+                    else f"list of {len(answer)}"
+                    if isinstance(answer, list)
+                    else type(answer).__name__
+                )
                 logger.debug("%s %s: %s", dataset, key, shape)
         return answer
 
     def training_status(self, day: dt.date) -> None:
-        answer = self._get("training_status", day.isoformat(),
-                           f"/metrics-service/metrics/trainingstatus/aggregated/{day.isoformat()}")
+        answer = self._get(
+            "training_status",
+            day.isoformat(),
+            f"/metrics-service/metrics/trainingstatus/aggregated/{day.isoformat()}",
+        )
         if not isinstance(answer, dict):
             return
         rows: dict[tuple[str, str], float] = {}
-        balance = _primary((answer.get("mostRecentTrainingLoadBalance") or {}).get("metricsTrainingLoadBalanceDTOMap"))
+        balance = _primary(
+            (answer.get("mostRecentTrainingLoadBalance") or {}).get(
+                "metricsTrainingLoadBalanceDTOMap"
+            )
+        )
         balance_day = _day(balance.get("calendarDate"))
-        names = {"monthlyLoadAerobicLow": "load_low_aerobic", "monthlyLoadAerobicHigh": "load_high_aerobic",
-                 "monthlyLoadAnaerobic": "load_anaerobic"}
+        names = {
+            "monthlyLoadAerobicLow": "load_low_aerobic",
+            "monthlyLoadAerobicHigh": "load_high_aerobic",
+            "monthlyLoadAnaerobic": "load_anaerobic",
+        }
         if balance_day:
             for key, metric in names.items():
-                for suffix, field in (("", key), ("_min", f"{key}TargetMin"), ("_max", f"{key}TargetMax")):
+                for suffix, field in (
+                    ("", key),
+                    ("_min", f"{key}TargetMin"),
+                    ("_max", f"{key}TargetMax"),
+                ):
                     value = balance.get(field)
                     if _is_number(value):
                         rows[(metric + suffix, balance_day)] = float(value)
-        status = _primary((answer.get("mostRecentTrainingStatus") or {}).get("latestTrainingStatusData"))
+        status = _primary(
+            (answer.get("mostRecentTrainingStatus") or {}).get(
+                "latestTrainingStatusData"
+            )
+        )
         status_day = _day(status.get("calendarDate"))
         load = status.get("acuteTrainingLoadDTO") or {}
         if status_day:
-            for field, metric in (("minTrainingLoadChronic", "load_chronic_min"),
-                                  ("maxTrainingLoadChronic", "load_chronic_max"), ("fitnessTrend", "fitness_trend")):
+            for field, metric in (
+                ("minTrainingLoadChronic", "load_chronic_min"),
+                ("maxTrainingLoadChronic", "load_chronic_max"),
+                ("fitnessTrend", "fitness_trend"),
+            ):
                 value = load.get(field) if field in load else status.get(field)
                 if _is_number(value):
                     rows[(metric, status_day)] = float(value)
         self.store.put_daily(rows)
         if day >= self.today() - dt.timedelta(days=1):
             if balance_day:
-                self.store.put_current("training_load_balance", {
-                    "day": balance_day, "feedback": balance.get("trainingBalanceFeedbackPhrase"),
-                    **{metric + suffix: balance.get(field) for key, metric in names.items()
-                       for suffix, field in (("", key), ("_min", f"{key}TargetMin"), ("_max", f"{key}TargetMax"))}})
+                self.store.put_current(
+                    "training_load_balance",
+                    {
+                        "day": balance_day,
+                        "feedback": balance.get("trainingBalanceFeedbackPhrase"),
+                        **{
+                            metric + suffix: balance.get(field)
+                            for key, metric in names.items()
+                            for suffix, field in (
+                                ("", key),
+                                ("_min", f"{key}TargetMin"),
+                                ("_max", f"{key}TargetMax"),
+                            )
+                        },
+                    },
+                )
             if status_day:
-                self.store.put_current("training_status_detail", {
-                    "day": status_day, "status_phrase": status.get("trainingStatusFeedbackPhrase"),
-                    "sport": status.get("sport"), "fitness_trend": status.get("fitnessTrend"),
-                    "paused": status.get("trainingPaused"), "acwr_status": load.get("acwrStatus"),
-                    "load_acute": load.get("dailyTrainingLoadAcute"), "load_chronic": load.get("dailyTrainingLoadChronic"),
-                    "load_chronic_min": load.get("minTrainingLoadChronic"),
-                    "load_chronic_max": load.get("maxTrainingLoadChronic"),
-                    "acwr": load.get("dailyAcuteChronicWorkloadRatio")})
+                self.store.put_current(
+                    "training_status_detail",
+                    {
+                        "day": status_day,
+                        "status_phrase": status.get("trainingStatusFeedbackPhrase"),
+                        "sport": status.get("sport"),
+                        "fitness_trend": status.get("fitnessTrend"),
+                        "paused": status.get("trainingPaused"),
+                        "acwr_status": load.get("acwrStatus"),
+                        "load_acute": load.get("dailyTrainingLoadAcute"),
+                        "load_chronic": load.get("dailyTrainingLoadChronic"),
+                        "load_chronic_min": load.get("minTrainingLoadChronic"),
+                        "load_chronic_max": load.get("maxTrainingLoadChronic"),
+                        "acwr": load.get("dailyAcuteChronicWorkloadRatio"),
+                    },
+                )
 
-    def _generic(self, dataset: str, answer: Any, prefix: str | None = None, by: str | None = None) -> dict:
+    def _generic(
+        self,
+        dataset: str,
+        answer: Any,
+        prefix: str | None = None,
+        by: str | None = None,
+    ) -> dict:
         """Every dated record's numbers as <prefix>.<field> (or <prefix>_<record[by]>.<field>) metrics."""
         rows: dict[tuple[str, str], float] = {}
         newest: dict[str, tuple[str, dict]] = {}
@@ -353,50 +518,93 @@ class Collector:
             if day >= newest.get(name, ("", {}))[0]:
                 newest[name] = (day, record)
         self.store.put_daily(rows)
-        return {name: {"day": day, **scalars(record)} for name, (day, record) in newest.items()}
+        return {
+            name: {"day": day, **scalars(record)}
+            for name, (day, record) in newest.items()
+        }
 
     def running_tolerance(self, first: dt.date, last: dt.date) -> None:
-        answer = self._get("running_tolerance", f"{first}_{last}", "/metrics-service/metrics/runningtolerance/stats",
-                           {"startDate": first.isoformat(), "endDate": last.isoformat(), "aggregation": "daily"})
+        answer = self._get(
+            "running_tolerance",
+            f"{first}_{last}",
+            "/metrics-service/metrics/runningtolerance/stats",
+            {
+                "startDate": first.isoformat(),
+                "endDate": last.isoformat(),
+                "aggregation": "daily",
+            },
+        )
         newest = self._generic("running_tolerance", answer)
         if newest and last >= self.today() - dt.timedelta(days=1):
             self.store.put_current("running_tolerance", newest.get("running_tolerance"))
 
     def stamina(self, day: dt.date) -> None:
-        answer = self._get("stamina", day.isoformat(), "/metrics-service/metrics/stamina-curve/latest",
-                           {"calendarDate": day.isoformat(), "sportType": "running"})
+        answer = self._get(
+            "stamina",
+            day.isoformat(),
+            "/metrics-service/metrics/stamina-curve/latest",
+            {"calendarDate": day.isoformat(), "sportType": "running"},
+        )
         if not isinstance(answer, dict) or not answer:
             return
         values = scalars(answer)
-        when = next((_day(answer.get(k)) for k in _DATE_KEYS if _day(answer.get(k))), None) or day.isoformat()
-        self.store.put_daily({(f"stamina.{k}", when): v for k, v in measures(values).items()})
+        when = (
+            next((_day(answer.get(k)) for k in _DATE_KEYS if _day(answer.get(k))), None)
+            or day.isoformat()
+        )
+        self.store.put_daily(
+            {(f"stamina.{k}", when): v for k, v in measures(values).items()}
+        )
         curves = {k: len(v) for k, v in answer.items() if isinstance(v, list)}
-        self.store.put_current("stamina", {"day": when, **values, **({"curve_points": curves} if curves else {})})
+        self.store.put_current(
+            "stamina",
+            {"day": when, **values, **({"curve_points": curves} if curves else {})},
+        )
 
     def ftp(self, sport: str, first: dt.date, last: dt.date) -> None:
-        answer = self._get(f"ftp_{sport.lower()}", f"{first}_{last}",
-                           f"/biometric-service/stats/functionalThresholdPower/range/{first}/{last}",
-                           {"sport": sport, "aggregation": "daily", "aggregationStrategy": "LATEST"})
+        answer = self._get(
+            f"ftp_{sport.lower()}",
+            f"{first}_{last}",
+            f"/biometric-service/stats/functionalThresholdPower/range/{first}/{last}",
+            {"sport": sport, "aggregation": "daily", "aggregationStrategy": "LATEST"},
+        )
         self._generic(f"ftp_{sport.lower()}", answer)
 
     def power_to_weight(self, first: dt.date, last: dt.date) -> None:
-        answer = self._get("power_to_weight", f"{first}_{last}",
-                           f"/biometric-service/stats/powerToWeight/range/{first}/{last}", {"aggregation": "daily"})
+        answer = self._get(
+            "power_to_weight",
+            f"{first}_{last}",
+            f"/biometric-service/stats/powerToWeight/range/{first}/{last}",
+            {"aggregation": "daily"},
+        )
         self._generic("power_to_weight", answer, "ptw", by="sport")
 
     def power_to_weight_latest(self, day: dt.date) -> None:
-        answer = self._get("power_to_weight_latest", day.isoformat(),
-                           f"/biometric-service/biometric/powerToWeight/latest/{day.isoformat()}")
-        entries = [e for e in _as_list(answer) if isinstance(e, dict)] or ([answer] if isinstance(answer, dict) else [])
+        answer = self._get(
+            "power_to_weight_latest",
+            day.isoformat(),
+            f"/biometric-service/biometric/powerToWeight/latest/{day.isoformat()}",
+        )
+        entries = [e for e in _as_list(answer) if isinstance(e, dict)] or (
+            [answer] if isinstance(answer, dict) else []
+        )
         if entries:
             self.store.put_current("power_to_weight", [scalars(e) for e in entries])
 
     def daily_events(self, day: dt.date) -> None:
-        answer = self._get("daily_events", day.isoformat(), "/wellness-service/wellness/dailyEvents",
-                           {"calendarDate": day.isoformat()})
+        answer = self._get(
+            "daily_events",
+            day.isoformat(),
+            "/wellness-service/wellness/dailyEvents",
+            {"calendarDate": day.isoformat()},
+        )
         if answer is None:
             return
-        events = [e for e in _as_list(answer, "dailyEvents", "events", "calendarEvents") if isinstance(e, dict)]
+        events = [
+            e
+            for e in _as_list(answer, "dailyEvents", "events", "calendarEvents")
+            if isinstance(e, dict)
+        ]
         seconds = 0.0
         for event in events:
             if _is_number(event.get("durationInMillis")):
@@ -405,38 +613,84 @@ class Collector:
                 seconds += event["durationInSeconds"]
             elif _is_number(event.get("duration")):
                 # Seconds, unless it is too large to be (then milliseconds)
-                seconds += event["duration"] / 1000 if event["duration"] > 86_400 else event["duration"]
+                seconds += (
+                    event["duration"] / 1000
+                    if event["duration"] > 86_400
+                    else event["duration"]
+                )
         key = day.isoformat()
-        self.store.put_daily({("moves_detected", key): float(len(events)), ("moves_detected_min", key): round(seconds / 60, 1)})
+        self.store.put_daily(
+            {
+                ("moves_detected", key): float(len(events)),
+                ("moves_detected_min", key): round(seconds / 60, 1),
+            }
+        )
         if day >= self.today() - dt.timedelta(days=1):
-            self.store.put_current("detected_moves_" + ("today" if day == self.today() else "yesterday"), {
-                "day": key, "count": len(events), "minutes": round(seconds / 60, 1),
-                "events": [scalars(e) for e in events][:20]})
+            self.store.put_current(
+                "detected_moves_" + ("today" if day == self.today() else "yesterday"),
+                {
+                    "day": key,
+                    "count": len(events),
+                    "minutes": round(seconds / 60, 1),
+                    "events": [scalars(e) for e in events][:20],
+                },
+            )
 
     def calendar(self, today: dt.date) -> None:
         items: dict[tuple, dict] = {}
-        months = [(today.year, today.month), (today.year + today.month // 12, today.month % 12 + 1)]
+        months = [
+            (today.year, today.month),
+            (today.year + today.month // 12, today.month % 12 + 1),
+        ]
         if today.day <= 28:  # the last 4 weeks reach back into last month
             back = today - dt.timedelta(days=28)
             if (back.year, back.month) != months[0]:
                 months.insert(0, (back.year, back.month))
         for year, month in months:
-            answer = self._get("calendar", f"{year}-{month:02d}", f"/calendar-service/year/{year}/month/{month - 1}")
-            for item in (answer.get("calendarItems") or [] if isinstance(answer, dict) else []):
+            answer = self._get(
+                "calendar",
+                f"{year}-{month:02d}",
+                f"/calendar-service/year/{year}/month/{month - 1}",
+            )
+            for item in (
+                answer.get("calendarItems") or [] if isinstance(answer, dict) else []
+            ):
                 if isinstance(item, dict):
-                    items[(item.get("id"), item.get("itemType"), item.get("date"))] = item
-        workouts = sorted((i for i in items.values() if i.get("itemType") in WORKOUT_ITEM_TYPES and _day(i.get("date"))),
-                          key=lambda i: i["date"])
-        trimmed = [{k: v for k, v in scalars(w).items() if v is not None} for w in workouts]
+                    items[(item.get("id"), item.get("itemType"), item.get("date"))] = (
+                        item
+                    )
+        workouts = sorted(
+            (
+                i
+                for i in items.values()
+                if i.get("itemType") in WORKOUT_ITEM_TYPES and _day(i.get("date"))
+            ),
+            key=lambda i: i["date"],
+        )
+        trimmed = [
+            {k: v for k, v in scalars(w).items() if v is not None} for w in workouts
+        ]
         upcoming = [w for w in trimmed if w["date"] >= today.isoformat()]
         for workout in upcoming[:2]:
             workout_id = workout.get("workoutId")
-            if isinstance(workout_id, int) and not isinstance(workout_id, bool) and workout_id > 0:
+            if (
+                isinstance(workout_id, int)
+                and not isinstance(workout_id, bool)
+                and workout_id > 0
+            ):
                 detail = self.workout(workout_id)
                 if detail:
                     workout.update(workout_steps(detail))
-        past = [w for w in trimmed if (today - dt.timedelta(days=28)).isoformat() <= w["date"] < today.isoformat()]
-        self.store.put_current("scheduled_workouts", {"upcoming": upcoming[:14], "past_4_weeks": past})
+        past = [
+            w
+            for w in trimmed
+            if (today - dt.timedelta(days=28)).isoformat()
+            <= w["date"]
+            < today.isoformat()
+        ]
+        self.store.put_current(
+            "scheduled_workouts", {"upcoming": upcoming[:14], "past_4_weeks": past}
+        )
         self.store.put_current("plan_adherence", self._adherence(past))
 
     def _adherence(self, planned: list[dict]) -> dict:
@@ -444,8 +698,10 @@ class Collector:
         days = sorted({w["date"] for w in planned})
         done_by_day: dict[str, list[str]] = {}
         if days:
-            for row in self.garmin_db.query("SELECT day, type FROM activities WHERE day >= ? AND day <= ?",
-                                            (days[0], days[-1])):
+            for row in self.garmin_db.query(
+                "SELECT day, type FROM activities WHERE day >= ? AND day <= ?",
+                (days[0], days[-1]),
+            ):
                 done_by_day.setdefault(row["day"], []).append(row["type"] or "")
         done, missed = 0, []
         for workout in planned:
@@ -454,36 +710,74 @@ class Collector:
             if any(not sport or sport in t or t in sport for t in types):
                 done += 1
             else:
-                missed.append({"date": workout["date"], "title": workout.get("title"), "sport": sport or None})
-        return {"planned": len(planned), "done": done, "missed": missed,
-                "percent": round(100 * done / len(planned)) if planned else None}
+                missed.append(
+                    {
+                        "date": workout["date"],
+                        "title": workout.get("title"),
+                        "sport": sport or None,
+                    }
+                )
+        return {
+            "planned": len(planned),
+            "done": done,
+            "missed": missed,
+            "percent": round(100 * done / len(planned)) if planned else None,
+        }
 
     def workout(self, workout_id: int) -> dict | None:
         """A workout's definition, fetched once a day at most."""
         cached = self.store.raw("workouts", str(workout_id))
         if cached and time.time() - cached[1] < 20 * 3600:
             return cached[0]
-        answer = self._get("workouts", str(workout_id), f"/workout-service/workout/{workout_id}")
+        answer = self._get(
+            "workouts", str(workout_id), f"/workout-service/workout/{workout_id}"
+        )
         return answer if isinstance(answer, dict) else None
 
     def training_plan(self) -> None:
-        row = self.garmin_db.one("SELECT body FROM snapshots WHERE name = 'training_plans'")
+        row = self.garmin_db.one(
+            "SELECT body FROM snapshots WHERE name = 'training_plans'"
+        )
         plans = _as_list(unpack(row["body"]) if row else None, "trainingPlanList")
-        active = [p for p in plans if isinstance(p, dict) and str(
-            (p.get("trainingStatus") or {}).get("statusKey") or "").lower() not in ("completed", "cancelled", "deleted")]
+        active = [
+            p
+            for p in plans
+            if isinstance(p, dict)
+            and str((p.get("trainingStatus") or {}).get("statusKey") or "").lower()
+            not in ("completed", "cancelled", "deleted")
+        ]
         if not active:
             self.store.put_current("training_plan", None)
             return
         plan = active[0]
         plan_id = plan.get("trainingPlanId")
-        kind = "fbt-adaptive" if "ADAPTIVE" in str(plan.get("trainingPlanCategory") or "").upper() else "phased"
-        detail = self._get("training_plan", str(plan_id), f"/trainingplan-service/trainingplan/{kind}/{plan_id}")
+        kind = (
+            "fbt-adaptive"
+            if "ADAPTIVE" in str(plan.get("trainingPlanCategory") or "").upper()
+            else "phased"
+        )
+        detail = self._get(
+            "training_plan",
+            str(plan_id),
+            f"/trainingplan-service/trainingplan/{kind}/{plan_id}",
+        )
         detail = detail if isinstance(detail, dict) else {}
         merged = {**scalars(plan), **scalars(detail)}
         today = self.today()
         start, end = _day(merged.get("startDate")), _day(merged.get("endDate"))
-        out: dict[str, Any] = {k: merged.get(k) for k in ("trainingPlanId", "name", "trainingPlanCategory", "durationInWeeks",
-                                                          "avgWeeklyWorkouts", "startDate", "endDate") if merged.get(k) is not None}
+        out: dict[str, Any] = {
+            k: merged.get(k)
+            for k in (
+                "trainingPlanId",
+                "name",
+                "trainingPlanCategory",
+                "durationInWeeks",
+                "avgWeeklyWorkouts",
+                "startDate",
+                "endDate",
+            )
+            if merged.get(k) is not None
+        }
         out["status"] = (plan.get("trainingStatus") or {}).get("statusKey")
         out["level"] = (plan.get("trainingLevel") or {}).get("levelKey")
         if start:
@@ -499,39 +793,78 @@ class Collector:
                     out["phase"] = {k: v for k, v in scalars(phase).items()}
             if phases:
                 out["phases"] = len(phases)
-        out["detail_fields"] = sorted(k for k, v in detail.items() if v not in (None, [], {}))[:60]
+        out["detail_fields"] = sorted(
+            k for k, v in detail.items() if v not in (None, [], {})
+        )[:60]
         self.store.put_current("training_plan", out)
 
     def sensors(self) -> None:
         answer = self._get("sensors", "now", "/device-service/sensors")
         if answer is not None:
-            self.store.put_current("paired_sensors", [scalars(s) for s in _as_list(answer, "sensors") if isinstance(s, dict)])
+            self.store.put_current(
+                "paired_sensors",
+                [
+                    scalars(s)
+                    for s in _as_list(answer, "sensors")
+                    if isinstance(s, dict)
+                ],
+            )
 
     def last_sync(self) -> None:
-        answer = self._get("last_sync", "now", "/device-service/deviceservice/mylastused")
+        answer = self._get(
+            "last_sync", "now", "/device-service/deviceservice/mylastused"
+        )
         if isinstance(answer, dict):
             upload = answer.get("lastUsedDeviceUploadTime")
-            synced = dt.datetime.fromtimestamp(float(upload) / 1000, dt.UTC).isoformat() if _is_number(upload) else None
-            self.store.put_current("last_sync", {"device": answer.get("lastUsedDeviceName"), "synced": synced})
+            synced = (
+                dt.datetime.fromtimestamp(float(upload) / 1000, dt.UTC).isoformat()
+                if _is_number(upload)
+                else None
+            )
+            self.store.put_current(
+                "last_sync",
+                {"device": answer.get("lastUsedDeviceName"), "synced": synced},
+            )
 
     def activity_workouts(self) -> None:
         """For recent activities: the planned workout each followed, fetched once per activity."""
         since = (self.today() - dt.timedelta(days=3)).isoformat()
         known = self.store.raw_keys("activity_workouts")
-        recent = self.garmin_db.query("SELECT id, day, name, type FROM activities WHERE day >= ? ORDER BY start_ts DESC",
-                                      (since,))
+        recent = self.garmin_db.query(
+            "SELECT id, day, name, type FROM activities WHERE day >= ? ORDER BY start_ts DESC",
+            (since,),
+        )
         for activity in recent[:5]:
             if str(activity["id"]) not in known:
-                answer = self.api.get(f"/activity-service/activity/{activity['id']}/workouts")
-                self.store.put_raw("activity_workouts", str(activity["id"]), answer if answer is not None else [])
+                answer = self.api.get(
+                    f"/activity-service/activity/{activity['id']}/workouts"
+                )
+                self.store.put_raw(
+                    "activity_workouts",
+                    str(activity["id"]),
+                    answer if answer is not None else [],
+                )
         for activity in recent:
             cached = self.store.raw("activity_workouts", str(activity["id"]))
-            entries = [e for e in _as_list(cached[0] if cached else None) if isinstance(e, dict)] or \
-                ([cached[0]] if cached and isinstance(cached[0], dict) and cached[0] else [])
+            entries = [
+                e
+                for e in _as_list(cached[0] if cached else None)
+                if isinstance(e, dict)
+            ] or (
+                [cached[0]]
+                if cached and isinstance(cached[0], dict) and cached[0]
+                else []
+            )
             if entries:
-                self.store.put_current("last_workout_followed", {
-                    "activity_id": activity["id"], "activity": activity["name"], "day": activity["day"],
-                    **scalars(entries[0])})
+                self.store.put_current(
+                    "last_workout_followed",
+                    {
+                        "activity_id": activity["id"],
+                        "activity": activity["name"],
+                        "day": activity["day"],
+                        **scalars(entries[0]),
+                    },
+                )
                 return
 
     # Scheduling ----------------------------------------------------------------------
@@ -545,6 +878,7 @@ class Collector:
             def run() -> None:
                 fetch(today)
                 fetch(yesterday)
+
             return run
 
         def power_to_weight() -> None:
@@ -553,10 +887,19 @@ class Collector:
 
         steps: list[tuple[str, Callable[[], None]]] = [
             ("training_status", both(self.training_status)),
-            ("running_tolerance", lambda: self.running_tolerance(today - dt.timedelta(days=13), today)),
+            (
+                "running_tolerance",
+                lambda: self.running_tolerance(today - dt.timedelta(days=13), today),
+            ),
             ("stamina", lambda: self.stamina(today)),
-            ("ftp_running", lambda: self.ftp("RUNNING", today - dt.timedelta(days=30), today)),
-            ("ftp_cycling", lambda: self.ftp("CYCLING", today - dt.timedelta(days=30), today)),
+            (
+                "ftp_running",
+                lambda: self.ftp("RUNNING", today - dt.timedelta(days=30), today),
+            ),
+            (
+                "ftp_cycling",
+                lambda: self.ftp("CYCLING", today - dt.timedelta(days=30), today),
+            ),
             ("power_to_weight", power_to_weight),
             ("daily_events", both(self.daily_events)),
             ("calendar", lambda: self.calendar(today)),
@@ -592,7 +935,11 @@ class Collector:
             if entry.get("done"):
                 continue
             # Recent rounds cover the last month; history starts below it
-            oldest = dt.date.fromisoformat(entry["oldest"]) if entry.get("oldest") else self.today() - dt.timedelta(days=30)
+            oldest = (
+                dt.date.fromisoformat(entry["oldest"])
+                if entry.get("oldest")
+                else self.today() - dt.timedelta(days=30)
+            )
             if oldest <= start_of_history:
                 self.store.note(name, done=True, fetched=False)
                 continue
@@ -608,7 +955,12 @@ class Collector:
             raise
         except ConnectError as e:
             # Skip the window: a range Garmin refuses (too old, no data) must not stop the history
-            self.store.note(name, oldest=first.isoformat(), error=f"history {first}: {e}", fetched=False)
+            self.store.note(
+                name,
+                oldest=first.isoformat(),
+                error=f"history {first}: {e}",
+                fetched=False,
+            )
         return True
 
     def tick(self) -> None:
@@ -632,8 +984,11 @@ class Collector:
             logger.warning("Extras: %s", self.note)
 
     def run_forever(self, stop: threading.Event, tick_s: float = 60) -> None:
-        logger.info("Extras started: recent data every %s min, history %s days", round(self.interval_s / 60),
-                    self.history_days)
+        logger.info(
+            "Extras started: recent data every %s min, history %s days",
+            round(self.interval_s / 60),
+            self.history_days,
+        )
         while not stop.is_set():
             self.tick()
             stop.wait(tick_s)
@@ -641,8 +996,11 @@ class Collector:
     def status(self) -> dict:
         return {
             "state": self.note,
-            "paused_until": dt.datetime.fromtimestamp(self.paused_until).astimezone().isoformat(timespec="minutes")
-            if self.paused_until > time.time() else None,
+            "paused_until": dt.datetime.fromtimestamp(self.paused_until)
+            .astimezone()
+            .isoformat(timespec="minutes")
+            if self.paused_until > time.time()
+            else None,
             "requests_since_start": self.api.requests,
             "last_error": self.api.last_error,
             "datasets": self.store.progress(),

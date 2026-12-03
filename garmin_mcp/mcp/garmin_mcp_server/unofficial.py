@@ -50,16 +50,25 @@ def _read_only_client_class():
         """python-garminconnect's client that can neither renew the sign-in nor write the token file."""
 
         def _refresh_session(self) -> None:
-            raise TokenNotReady("the Garmin sign-in is due for renewal; waiting for the Garmin Connect app to renew it")
+            raise TokenNotReady(
+                "the Garmin sign-in is due for renewal; waiting for the Garmin Connect app to renew it"
+            )
 
         def dump(self, path: str) -> None:
-            raise RuntimeError("the MCP server never writes the Garmin Connect app's token file")
+            raise RuntimeError(
+                "the MCP server never writes the Garmin Connect app's token file"
+            )
 
     return ReadOnlyClient
 
 
 class ConnectApi:
-    def __init__(self, token_file: Path = TOKEN_FILE, min_gap_s: float = MIN_GAP_S, client_class: Any = None):
+    def __init__(
+        self,
+        token_file: Path = TOKEN_FILE,
+        min_gap_s: float = MIN_GAP_S,
+        client_class: Any = None,
+    ):
         self.token_file = Path(token_file)
         self.min_gap_s = min_gap_s
         self._client_class = client_class
@@ -79,16 +88,22 @@ class ConnectApi:
             mtime = self.token_file.stat().st_mtime
         except OSError as e:
             self._client, self._mtime = None, None
-            raise TokenNotReady("not signed in: sign in to Garmin in the app's dashboard (Garmin in the sidebar)") from e
+            raise TokenNotReady(
+                "not signed in: sign in to Garmin in the app's dashboard (Garmin in the sidebar)"
+            ) from e
         if self._client is None or mtime != self._mtime:
             client_class = self._client_class or _read_only_client_class()
             client = client_class()
             client.loads(self.token_file.read_text(encoding="utf-8"))
             if not client.is_authenticated:
-                raise TokenNotReady("the Garmin Connect app's token file holds no sign-in")
+                raise TokenNotReady(
+                    "the Garmin Connect app's token file holds no sign-in"
+                )
             self._client, self._mtime = client, mtime
         if self._client._token_expires_soon():
-            raise TokenNotReady("the Garmin sign-in is due for renewal; waiting for the Garmin Connect app to renew it")
+            raise TokenNotReady(
+                "the Garmin sign-in is due for renewal; waiting for the Garmin Connect app to renew it"
+            )
         return self._client
 
     def get(self, path: str, params: dict | None = None) -> Any:

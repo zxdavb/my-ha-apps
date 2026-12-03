@@ -47,7 +47,9 @@ class Entity:
     attributes: dict | None = None
     diagnostic: bool = False
     component: str = "sensor"
-    precision: int | None = None  # Home Assistant's suggested_display_precision, in `unit`
+    precision: int | None = (
+        None  # Home Assistant's suggested_display_precision, in `unit`
+    )
 
     def payload(self) -> str:
         if self.component == "binary_sensor":
@@ -60,7 +62,11 @@ class Entity:
 
 
 def _num(value: Any) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    return (
+        float(value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+        else None
+    )
 
 
 class Sources:
@@ -72,7 +78,10 @@ class Sources:
 
     def daily(self, metric: str) -> tuple[str, float] | tuple[None, None]:
         try:
-            row = self.db.one("SELECT day, value FROM daily WHERE metric = ? ORDER BY day DESC LIMIT 1", (metric,))
+            row = self.db.one(
+                "SELECT day, value FROM daily WHERE metric = ? ORDER BY day DESC LIMIT 1",
+                (metric,),
+            )
         except Exception:  # noqa: BLE001 - the app's database may not exist yet
             row = None
         if row:
@@ -84,10 +93,14 @@ class Sources:
         try:
             rows = self.db.query(
                 "SELECT metric, day, value FROM daily d WHERE metric LIKE ? || '%' AND day ="
-                " (SELECT MAX(day) FROM daily e WHERE e.metric = d.metric)", (prefix,))
+                " (SELECT MAX(day) FROM daily e WHERE e.metric = d.metric)",
+                (prefix,),
+            )
         except Exception:  # noqa: BLE001
             rows = []
-        return {r["metric"]: (r["day"], r["value"]) for r in rows} | self.extras.latest_with_prefix(prefix)
+        return {
+            r["metric"]: (r["day"], r["value"]) for r in rows
+        } | self.extras.latest_with_prefix(prefix)
 
     def snapshot(self, name: str) -> Any:
         try:
@@ -105,7 +118,9 @@ def _label(phrase: Any) -> str | None:
     return str(phrase).lower() if phrase else None
 
 
-def build_entities(src: Sources, status: dict | None = None, today: dt.date | None = None) -> list[Entity]:
+def build_entities(
+    src: Sources, status: dict | None = None, today: dt.date | None = None
+) -> list[Entity]:
     """Every entity, with its current value. `status` carries the apps' health (see server.py)."""
     today = today or dt.date.today()
     status = status or {}
@@ -117,26 +132,83 @@ def build_entities(src: Sources, status: dict | None = None, today: dt.date | No
 
     # 2. Running ------------------------------------------------------------------------
     tolerance = cur("running_tolerance") or {}
-    out.append(Entity("running_tolerance", "Running tolerance", _pick(tolerance, ("tolerance", "max", "upper", "limit")),
-                      state_class="measurement", icon="mdi:run-fast", attributes=tolerance, precision=0))
+    out.append(
+        Entity(
+            "running_tolerance",
+            "Running tolerance",
+            _pick(tolerance, ("tolerance", "max", "upper", "limit")),
+            state_class="measurement",
+            icon="mdi:run-fast",
+            attributes=tolerance,
+            precision=0,
+        )
+    )
     stamina = cur("stamina") or {}
-    out.append(Entity("stamina", "Stamina potential", _pick(stamina, ("potential", "stamina", "max")),
-                      state_class="measurement", icon="mdi:battery-heart-variant", attributes=stamina, precision=0))
-    for key, name in (("5k", "5K"), ("10k", "10K"), ("half", "half marathon"), ("marathon", "marathon")):
+    out.append(
+        Entity(
+            "stamina",
+            "Stamina potential",
+            _pick(stamina, ("potential", "stamina", "max")),
+            state_class="measurement",
+            icon="mdi:battery-heart-variant",
+            attributes=stamina,
+            precision=0,
+        )
+    )
+    for key, name in (
+        ("5k", "5K"),
+        ("10k", "10K"),
+        ("half", "half marathon"),
+        ("marathon", "marathon"),
+    ):
         day, seconds = src.daily(f"race_{key}_s")
-        out.append(Entity(f"race_{key}", f"Race prediction {name}", seconds, "s", "duration", "measurement",
-                          "mdi:flag-checkered", {"day": day}, precision=0))
+        out.append(
+            Entity(
+                f"race_{key}",
+                f"Race prediction {name}",
+                seconds,
+                "s",
+                "duration",
+                "measurement",
+                "mdi:flag-checkered",
+                {"day": day},
+                precision=0,
+            )
+        )
     # The integration has these too, but VO2 max only as a whole number and the lactate threshold only as a speed
     day, vo2 = src.daily("vo2max")
-    out.append(Entity("vo2max", "VO2 max (precise)", vo2, "mL/(kg·min)", None, "measurement", "mdi:heart-pulse",
-                      {"day": day}, precision=1))
+    out.append(
+        Entity(
+            "vo2max",
+            "VO2 max (precise)",
+            vo2,
+            "mL/(kg·min)",
+            None,
+            "measurement",
+            "mdi:heart-pulse",
+            {"day": day},
+            precision=1,
+        )
+    )
     out.append(_lactate_pace(src))
-    for prefix, name in (("running_economy.", "Running economy"), ("cycling_ability.", "Cycling ability"),
-                         ("critical_swim_speed.", "Critical swim speed")):
+    for prefix, name in (
+        ("running_economy.", "Running economy"),
+        ("cycling_ability.", "Cycling ability"),
+        ("critical_swim_speed.", "Critical swim speed"),
+    ):
         for metric, (day, value) in sorted(src.daily_prefix(prefix).items()):
-            field = metric[len(prefix):]
-            out.append(Entity(_slug(metric), f"{name} {field}", value, state_class="measurement", icon="mdi:speedometer",
-                              attributes={"day": day}, precision=2))
+            field = metric[len(prefix) :]
+            out.append(
+                Entity(
+                    _slug(metric),
+                    f"{name} {field}",
+                    value,
+                    state_class="measurement",
+                    icon="mdi:speedometer",
+                    attributes={"day": day},
+                    precision=2,
+                )
+            )
 
     # 3. Plan (the integration has today's and the next workout, and the goal race) ---------------
     out.extend(_plan(src))
@@ -147,10 +219,23 @@ def build_entities(src: Sources, status: dict | None = None, today: dt.date | No
     # 5. Detected movement ------------------------------------------------------------------------
     for when in ("today", "yesterday"):
         moves = cur(f"detected_moves_{when}") or {}
-        fresh = moves.get("day") == (today if when == "today" else today - dt.timedelta(days=1)).isoformat()
-        out.append(Entity(f"moves_{when}", f"Detected movement {when}", moves.get("minutes") if fresh else None, "min",
-                          "duration", "measurement", "mdi:walk",
-                          {"count": moves.get("count"), "day": moves.get("day")} if fresh else {}, precision=0))
+        fresh = (
+            moves.get("day")
+            == (today if when == "today" else today - dt.timedelta(days=1)).isoformat()
+        )
+        out.append(
+            Entity(
+                f"moves_{when}",
+                f"Detected movement {when}",
+                moves.get("minutes") if fresh else None,
+                "min",
+                "duration",
+                "measurement",
+                "mdi:walk",
+                {"count": moves.get("count"), "day": moves.get("day")} if fresh else {},
+                precision=0,
+            )
+        )
     return out
 
 
@@ -167,7 +252,10 @@ def _activity_load(src: Sources, today: dt.date) -> list[Entity]:
     """Training load of the last 7 and 28 days, from the app's activities, by Garmin's training-effect label."""
     since = (today - dt.timedelta(days=27)).isoformat()
     try:
-        rows = src.db.query("SELECT day, training_load, body FROM activities WHERE day >= ? AND training_load > 0", (since,))
+        rows = src.db.query(
+            "SELECT day, training_load, body FROM activities WHERE day >= ? AND training_load > 0",
+            (since,),
+        )
     except Exception:  # noqa: BLE001
         rows = []
     week_start = (today - dt.timedelta(days=6)).isoformat()
@@ -178,40 +266,103 @@ def _activity_load(src: Sources, today: dt.date) -> list[Entity]:
         month += load
         if row["day"] >= week_start:
             week += load
-        label = _label((unpack(row["body"]) or {}).get("trainingEffectLabel") if row["body"] else None) or "unknown"
+        label = (
+            _label(
+                (unpack(row["body"]) or {}).get("trainingEffectLabel")
+                if row["body"]
+                else None
+            )
+            or "unknown"
+        )
         labels[label] = round(labels.get(label, 0) + load, 1)
     return [
-        Entity("load_7d", "Training load (7 days)", round(week, 1), state_class="measurement", icon="mdi:weight-lifter",
-               attributes={"activities": sum(1 for r in rows if r["day"] >= week_start)}, precision=0),
-        Entity("load_28d", "Training load (4 weeks)", round(month, 1), state_class="measurement", icon="mdi:weight-lifter",
-               precision=0, attributes={"activities": len(rows), "by_training_effect": dict(sorted(labels.items(), key=lambda x: -x[1]))}),
+        Entity(
+            "load_7d",
+            "Training load (7 days)",
+            round(week, 1),
+            state_class="measurement",
+            icon="mdi:weight-lifter",
+            attributes={"activities": sum(1 for r in rows if r["day"] >= week_start)},
+            precision=0,
+        ),
+        Entity(
+            "load_28d",
+            "Training load (4 weeks)",
+            round(month, 1),
+            state_class="measurement",
+            icon="mdi:weight-lifter",
+            precision=0,
+            attributes={
+                "activities": len(rows),
+                "by_training_effect": dict(sorted(labels.items(), key=lambda x: -x[1])),
+            },
+        ),
     ]
 
 
 def _lactate_pace(src: Sources) -> Entity:
-    lactate = (src.snapshot("lactate_threshold") or {}).get("speed_and_heart_rate") or {}
+    lactate = (src.snapshot("lactate_threshold") or {}).get(
+        "speed_and_heart_rate"
+    ) or {}
     speed = _num(lactate.get("speed"))
     # Read as tens of m/s (inferred, not documented): taken as m/s, a real 0.3556 would be 47 min/km, while the
     # same account's race predictions are around 4:20 /km; as tens of m/s it is 3.556 m/s, 4:41 /km
     pace = 1000 / (speed * 10) if speed else None
-    return Entity("lactate_threshold_pace", "Lactate threshold pace", round(pace) if pace else None, "s", "duration",
-                  "measurement", "mdi:speedometer",
-                  {"per": "km", "pace": f"{int(pace // 60)}:{int(pace % 60):02d} /km" if pace else None,
-                   "garmin_speed": speed, "day": str(lactate.get("calendarDate") or "")[:10] or None,
-                   "note": "Garmin's speed read as tens of m/s (inferred, not documented)"}, precision=0)
+    return Entity(
+        "lactate_threshold_pace",
+        "Lactate threshold pace",
+        round(pace) if pace else None,
+        "s",
+        "duration",
+        "measurement",
+        "mdi:speedometer",
+        {
+            "per": "km",
+            "pace": f"{int(pace // 60)}:{int(pace % 60):02d} /km" if pace else None,
+            "garmin_speed": speed,
+            "day": str(lactate.get("calendarDate") or "")[:10] or None,
+            "note": "Garmin's speed read as tens of m/s (inferred, not documented)",
+        },
+        precision=0,
+    )
 
 
 def _plan(src: Sources) -> list[Entity]:
     cur = src.extras.current
     plan = cur("training_plan") or {}
-    out = [Entity("training_plan", "Training plan", plan.get("name"), icon="mdi:calendar-check", attributes=plan)]
+    out = [
+        Entity(
+            "training_plan",
+            "Training plan",
+            plan.get("name"),
+            icon="mdi:calendar-check",
+            attributes=plan,
+        )
+    ]
     adherence = cur("plan_adherence") or {}
-    out.append(Entity("plan_adherence", "Planned workouts done (4 weeks)", adherence.get("percent"), "%", None,
-                      "measurement", "mdi:check-decagram", {k: v for k, v in adherence.items() if k != "percent"},
-                      precision=0))
+    out.append(
+        Entity(
+            "plan_adherence",
+            "Planned workouts done (4 weeks)",
+            adherence.get("percent"),
+            "%",
+            None,
+            "measurement",
+            "mdi:check-decagram",
+            {k: v for k, v in adherence.items() if k != "percent"},
+            precision=0,
+        )
+    )
     followed = cur("last_workout_followed") or {}
-    out.append(Entity("last_workout_followed", "Last workout followed", followed.get("workoutName") or followed.get("activity"),
-                      icon="mdi:clipboard-check", attributes=followed))
+    out.append(
+        Entity(
+            "last_workout_followed",
+            "Last workout followed",
+            followed.get("workoutName") or followed.get("activity"),
+            icon="mdi:clipboard-check",
+            attributes=followed,
+        )
+    )
     return out
 
 
@@ -223,41 +374,98 @@ def _health(src: Sources, status: dict) -> list[Entity]:
     except Exception:  # noqa: BLE001
         progress, newest_day, newest_activity = [], None, None
     last_update = max((p["last_fetch"] or 0 for p in progress), default=0) or None
-    problems = [f"Garmin Connect app, {p['dataset']}: {p['last_error']}" for p in progress if p["last_error"]]
+    problems = [
+        f"Garmin Connect app, {p['dataset']}: {p['last_error']}"
+        for p in progress
+        if p["last_error"]
+    ]
     if not progress:
-        problems.append("The Garmin Connect app's database is missing: sign in to Garmin in the app's dashboard")
+        problems.append(
+            "The Garmin Connect app's database is missing: sign in to Garmin in the app's dashboard"
+        )
     elif last_update and time.time() - last_update > STALE_AFTER_S:
-        problems.append(f"The Garmin Connect app has not updated for {round((time.time() - last_update) / 3600)} hours")
+        problems.append(
+            f"The Garmin Connect app has not updated for {round((time.time() - last_update) / 3600)} hours"
+        )
     for name, entry in (src.extras.progress() or {}).items():
         if entry.get("last_error"):
             problems.append(f"Extras, {name}: {entry['last_error']}")
     problems += [p for p in status.get("problems") or [] if p]
     extras = status.get("extras") or {}
     return [
-        Entity("problem", "Problem", bool(problems), device_class="problem", component="binary_sensor", diagnostic=True,
-               attributes={"problems": problems[:20]}),
-        Entity("last_update", "Last update from Garmin", _iso(last_update), device_class="timestamp", diagnostic=True),
-        Entity("newest_day", "Newest daily data", newest_day, device_class="date", diagnostic=True),
-        Entity("newest_activity", "Newest activity", _iso(newest_activity), device_class="timestamp", diagnostic=True),
-        Entity("extras_state", "Extras", extras.get("state"), icon="mdi:cloud-download", diagnostic=True,
-               attributes={"requests_since_start": extras.get("requests_since_start")}),
-        Entity("fit_backlog", "Activities without FIT file", status.get("fit_backlog"), icon="mdi:file-clock",
-               state_class="measurement", diagnostic=True, precision=0),
+        Entity(
+            "problem",
+            "Problem",
+            bool(problems),
+            device_class="problem",
+            component="binary_sensor",
+            diagnostic=True,
+            attributes={"problems": problems[:20]},
+        ),
+        Entity(
+            "last_update",
+            "Last update from Garmin",
+            _iso(last_update),
+            device_class="timestamp",
+            diagnostic=True,
+        ),
+        Entity(
+            "newest_day",
+            "Newest daily data",
+            newest_day,
+            device_class="date",
+            diagnostic=True,
+        ),
+        Entity(
+            "newest_activity",
+            "Newest activity",
+            _iso(newest_activity),
+            device_class="timestamp",
+            diagnostic=True,
+        ),
+        Entity(
+            "extras_state",
+            "Extras",
+            extras.get("state"),
+            icon="mdi:cloud-download",
+            diagnostic=True,
+            attributes={"requests_since_start": extras.get("requests_since_start")},
+        ),
+        Entity(
+            "fit_backlog",
+            "Activities without FIT file",
+            status.get("fit_backlog"),
+            icon="mdi:file-clock",
+            state_class="measurement",
+            diagnostic=True,
+            precision=0,
+        ),
     ]
 
 
 # MQTT ------------------------------------------------------------------------------------------
 
+
 class MqttPublisher:
-    def __init__(self, host: str, port: int, username: str | None, password: str | None, version: str,
-                 client_factory: Any = None, announced: dict[str, str] | None = None):
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        username: str | None,
+        password: str | None,
+        version: str,
+        client_factory: Any = None,
+        announced: dict[str, str] | None = None,
+    ):
         self.host, self.port = host, port
         self.username, self.password = username, password
         self.version = version
         self._factory = client_factory
         self.client: Any = None
         self.connected = threading.Event()
-        self._configured: dict[str, str] = {}  # key -> discovery topic, announced since the last connect
+        self._configured: dict[
+            str, str
+        ] = {}  # key -> discovery topic, announced since the last connect
         # Every entity ever announced and not removed, kept across restarts (server.py saves it in mcp.db),
         # so an entity that disappeared while the app was stopped is still removed from Home Assistant
         self.announced: dict[str, str] = dict(announced or {})
@@ -299,8 +507,13 @@ class MqttPublisher:
         self.connected.clear()
 
     def device(self) -> dict:
-        return {"identifiers": [PREFIX], "name": "Garmin Connect (MCP)", "manufacturer": "Garmin",
-                "model": "My Garmin Connect app", "sw_version": self.version}
+        return {
+            "identifiers": [PREFIX],
+            "name": "Garmin Connect (MCP)",
+            "manufacturer": "Garmin",
+            "model": "My Garmin Connect app",
+            "sw_version": self.version,
+        }
 
     def config(self, entity: Entity) -> dict:
         topic = f"{PREFIX}/{entity.key}"
@@ -313,8 +526,12 @@ class MqttPublisher:
             "availability_topic": AVAILABILITY,
             "device": self.device(),
         }
-        for field, value in (("unit_of_measurement", entity.unit), ("device_class", entity.device_class),
-                             ("state_class", entity.state_class), ("icon", entity.icon)):
+        for field, value in (
+            ("unit_of_measurement", entity.unit),
+            ("device_class", entity.device_class),
+            ("state_class", entity.state_class),
+            ("icon", entity.icon),
+        ):
             if value:
                 config[field] = value
         if entity.precision is not None:
@@ -333,15 +550,24 @@ class MqttPublisher:
             keys.add(entity.key)
             discovery = f"{DISCOVERY}/{entity.component}/{PREFIX}/{entity.key}/config"
             if entity.key not in self._configured:
-                self.client.publish(discovery, json.dumps(self.config(entity)), qos=1, retain=True)
+                self.client.publish(
+                    discovery, json.dumps(self.config(entity)), qos=1, retain=True
+                )
                 self._configured[entity.key] = discovery
                 self.announced[entity.key] = discovery
                 sent += 1
             state = entity.payload()
-            attributes = json.dumps({k: v for k, v in (entity.attributes or {}).items() if v is not None}, default=str)
+            attributes = json.dumps(
+                {k: v for k, v in (entity.attributes or {}).items() if v is not None},
+                default=str,
+            )
             if self._states.get(entity.key) != state + attributes:
-                self.client.publish(f"{PREFIX}/{entity.key}/attributes", attributes, qos=1, retain=True)
-                self.client.publish(f"{PREFIX}/{entity.key}/state", state, qos=1, retain=True)
+                self.client.publish(
+                    f"{PREFIX}/{entity.key}/attributes", attributes, qos=1, retain=True
+                )
+                self.client.publish(
+                    f"{PREFIX}/{entity.key}/state", state, qos=1, retain=True
+                )
                 self._states[entity.key] = state + attributes
                 sent += 2
         for key in [k for k in self.announced if k not in keys]:
@@ -363,5 +589,10 @@ class MqttPublisher:
             self.client.disconnect()
 
     def status(self) -> dict:
-        return {"broker": f"{self.host}:{self.port}", "connected": self.connected.is_set(),
-                "entities": len(self._configured), "last_publish": _iso(self.last_publish), "last_error": self.last_error}
+        return {
+            "broker": f"{self.host}:{self.port}",
+            "connected": self.connected.is_set(),
+            "entities": len(self._configured),
+            "last_publish": _iso(self.last_publish),
+            "last_error": self.last_error,
+        }
