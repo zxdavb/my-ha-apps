@@ -6,7 +6,9 @@ Entities whose source has no data yet are published as unknown ("None"). An enti
 is removed from Home Assistant.
 
 Only what Home Assistant can't otherwise have is published: values the Garmin Connect integration
-already has (as a state or an attribute) are left to it, or to template sensors over it.
+already has (as a state or an attribute) are left to it, or to template sensors over it. VO2 max and
+the lactate threshold pace are the exceptions: the integration has VO2 max as a whole number only,
+and the lactate threshold as a speed only.
 
 build_entities() is a plain function over the databases, so it is tested without a broker.
 """
@@ -124,6 +126,11 @@ def build_entities(src: Sources, status: dict | None = None, today: dt.date | No
         day, seconds = src.daily(f"race_{key}_s")
         out.append(Entity(f"race_{key}", f"Race prediction {name}", seconds, "s", "duration", "measurement",
                           "mdi:flag-checkered", {"day": day}, precision=0))
+    # The integration has these too, but VO2 max only as a whole number and the lactate threshold only as a speed
+    day, vo2 = src.daily("vo2max")
+    out.append(Entity("vo2max", "VO2 max (precise)", vo2, "mL/(kg·min)", None, "measurement", "mdi:heart-pulse",
+                      {"day": day}, precision=1))
+    out.append(_lactate_pace(src))
     for prefix, name in (("running_economy.", "Running economy"), ("cycling_ability.", "Cycling ability"),
                          ("critical_swim_speed.", "Critical swim speed")):
         for metric, (day, value) in sorted(src.daily_prefix(prefix).items()):
@@ -179,6 +186,19 @@ def _activity_load(src: Sources, today: dt.date) -> list[Entity]:
         Entity("load_28d", "Training load (4 weeks)", round(month, 1), state_class="measurement", icon="mdi:weight-lifter",
                precision=0, attributes={"activities": len(rows), "by_training_effect": dict(sorted(labels.items(), key=lambda x: -x[1]))}),
     ]
+
+
+def _lactate_pace(src: Sources) -> Entity:
+    lactate = (src.snapshot("lactate_threshold") or {}).get("speed_and_heart_rate") or {}
+    speed = _num(lactate.get("speed"))
+    # Read as tens of m/s (inferred, not documented): taken as m/s, a real 0.3556 would be 47 min/km, while the
+    # same account's race predictions are around 4:20 /km; as tens of m/s it is 3.556 m/s, 4:41 /km
+    pace = 1000 / (speed * 10) if speed else None
+    return Entity("lactate_threshold_pace", "Lactate threshold pace", round(pace) if pace else None, "s", "duration",
+                  "measurement", "mdi:speedometer",
+                  {"per": "km", "pace": f"{int(pace // 60)}:{int(pace % 60):02d} /km" if pace else None,
+                   "garmin_speed": speed, "day": str(lactate.get("calendarDate") or "")[:10] or None,
+                   "note": "Garmin's speed read as tens of m/s (inferred, not documented)"}, precision=0)
 
 
 def _plan(src: Sources) -> list[Entity]:

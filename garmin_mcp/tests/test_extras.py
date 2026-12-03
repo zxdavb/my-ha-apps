@@ -285,13 +285,15 @@ def test_entities(collected, garmin_db):
     _, store = collected
     entities = {e.key: e for e in build_entities(Sources(garmin_db, store), {"problems": [], "fit_backlog": 3}, TODAY)}
     # Values the Garmin Connect integration already has are left to it
-    for key in ("load_low_aerobic", "load_balance", "load_acute", "load_ratio", "vo2max", "lactate_threshold_pace",
-                "ftp_running", "workout_today", "goal_race", "sensor_16823_battery", "last_sync"):
+    for key in ("load_low_aerobic", "load_balance", "load_acute", "load_ratio", "lactate_threshold_hr", "ftp_running", "workout_today", "goal_race", "sensor_16823_battery", "last_sync"):
         assert key not in entities
     assert entities["load_7d"].state == 120 and entities["load_28d"].attributes["activities"] == 1
     assert entities["running_tolerance"].state == 42.0 and entities["stamina"].state == 88
     assert entities["race_5k"].payload() == "1295.0" and entities["race_marathon"].payload() == "None"
     assert entities["race_5k"].precision == 0 and entities["race_5k"].unit == "s"
+    pace = entities["lactate_threshold_pace"]
+    assert pace.state == 281 and pace.state_class == "measurement" and pace.attributes["pace"] == "4:41 /km"
+    assert entities["vo2max"].precision == 1
     assert entities["plan_adherence"].state == 50
     assert entities["moves_today"].state == 30.0
     assert entities["fit_backlog"].state == 3 and entities["fit_backlog"].diagnostic

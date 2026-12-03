@@ -2,7 +2,7 @@
 
 ## 0.1.3-ha5
 
-- **Home Assistant entities: only what Home Assistant lacks.** What the Garmin Connect integration already has, as a state or an attribute, is no longer published over MQTT: the training load balance (low/high aerobic, anaerobic, verdict), acute and chronic load and their ratio, VO2 max, lactate threshold, FTP and power-to-weight, today's and the next workout, the goal race, sensor batteries and the last sync. Template sensors over the integration's entities give you those; all of it is still in the MCP server's extras. About 20 entities remain, down from about 50; the others are removed from Home Assistant on the first start.
+- **Home Assistant entities: only what Home Assistant lacks.** What the Garmin Connect integration already has, as a state or an attribute, is no longer published over MQTT: the training load balance (low/high aerobic, anaerobic, verdict), acute and chronic load and their ratio, lactate threshold heart rate, FTP and power-to-weight, today's and the next workout, the goal race, sensor batteries and the last sync. Template sensors over the integration's entities give you those; all of it is still in the MCP server's extras. VO2 max (to a tenth; the integration rounds it) and the lactate threshold pace (the integration has only the speed) stay. About 20 entities remain, down from about 50; the others are removed from Home Assistant on the first start.
 - Discovery sends a suggested display precision (whole numbers for loads, percentages and times). Times stay in seconds: set the display unit to minutes or hours in the entity's settings.
 
 ## 0.1.3-ha4

@@ -101,16 +101,16 @@ Recent data is fetched every hour; history is filled in backwards one request a 
 
 With the Mosquitto broker app running, the app publishes these entities (MQTT discovery) under one device, **Garmin Connect (MCP)**. Values are sent every 5 minutes, and at once when the extras have new data. Entity IDs start with `sensor.garmin_` / `binary_sensor.garmin_`.
 
-Only what Home Assistant can't get another way is published. Values the Garmin Connect integration already has, as a state or an attribute, are left to it: training load balance, acute and chronic load, VO2 max, lactate threshold, FTP and power-to-weight, today's and the next workout, the goal race, sensor batteries, the last sync. Template sensors over the integration's entities give you those (all of it is still in the MCP server's extras).
+Only what Home Assistant can't get another way is published. Values the Garmin Connect integration already has, as a state or an attribute, are left to it: training load balance, acute and chronic load, lactate threshold heart rate, FTP and power-to-weight, today's and the next workout, the goal race, sensor batteries, the last sync. Template sensors over the integration's entities give you those (all of it is still in the MCP server's extras).
 
 1. **Training load:** over 7 days and over 4 weeks, from the activities (by training effect in its attributes).
-2. **Running:** running tolerance, stamina potential, race predictions (5K, 10K, half, marathon), running economy.
+2. **Running:** running tolerance, stamina potential, race predictions (5K, 10K, half, marathon), VO2 max to a tenth (the integration rounds it), lactate threshold pace (the integration has only the speed), running economy.
 3. **Cycling and swimming:** cycling ability, critical swim speed (when Garmin has them).
 4. **Plan:** training plan (week, phase, days left), planned workouts done (4 weeks), last workout followed.
 5. **The app's health** (diagnostic): problem (on when something needs attention; the problems are in its attributes), last update from Garmin, newest daily data, newest activity, extras state, activities without a FIT file.
 6. **Detected movement:** today and yesterday.
 
-Times (race predictions) are sent in seconds with a whole-number display precision: change the display unit to minutes or hours in the entity's settings, and Home Assistant converts it. An entity that is no longer published is removed from Home Assistant. Entities you don't want can be disabled in Home Assistant.
+Times (race predictions, lactate threshold pace) are sent in seconds with a whole-number display precision: change the display unit to minutes or hours in the entity's settings, and Home Assistant converts it. An entity that is no longer published is removed from Home Assistant. Entities you don't want can be disabled in Home Assistant.
 
 ## Data and backups
 
