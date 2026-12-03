@@ -284,23 +284,15 @@ def test_history_goes_back_one_request_at_a_time(garmin_db, tmp_path):
 def test_entities(collected, garmin_db):
     _, store = collected
     entities = {e.key: e for e in build_entities(Sources(garmin_db, store), {"problems": [], "fit_backlog": 3}, TODAY)}
-    assert entities["load_low_aerobic"].state == 1066.45
-    assert entities["load_low_aerobic"].attributes["target_max"] == 1018
-    assert entities["load_balance"].state == "anaerobic_shortage"
-    assert entities["load_acute"].state == 503
-    assert entities["load_chronic"].attributes["optimal_max"] == 858
+    # Values the Garmin Connect integration already has are left to it
+    for key in ("load_low_aerobic", "load_balance", "load_acute", "load_ratio", "vo2max", "lactate_threshold_pace",
+                "ftp_running", "workout_today", "goal_race", "sensor_16823_battery", "last_sync"):
+        assert key not in entities
     assert entities["load_7d"].state == 120 and entities["load_28d"].attributes["activities"] == 1
     assert entities["running_tolerance"].state == 42.0 and entities["stamina"].state == 88
     assert entities["race_5k"].payload() == "1295.0" and entities["race_marathon"].payload() == "None"
-    assert entities["lactate_threshold_pace"].state == 281 and entities["lactate_threshold_hr"].state == 158
-    assert entities["ftp_running"].state == 383 and entities["power_to_weight_running"].unit == "W/kg"
-    assert entities["workout_today"].state == "Intervals" and entities["workout_next"].state == "Long Run"
-    assert entities["workout_next"].attributes["days_until"] == 2
+    assert entities["race_5k"].precision == 0 and entities["race_5k"].unit == "s"
     assert entities["plan_adherence"].state == 50
-    assert entities["goal_race"].state == "Parkrun" and entities["goal_race_projected"].state == 1287
-    assert entities["sensor_16823_battery"].state == 12
-    low = entities["sensor_16823_battery_low"]
-    assert low.component == "binary_sensor" and low.payload() == "ON"
     assert entities["moves_today"].state == 30.0
     assert entities["fit_backlog"].state == 3 and entities["fit_backlog"].diagnostic
     assert entities["newest_day"].state == "2026-02-01"
@@ -309,8 +301,7 @@ def test_entities(collected, garmin_db):
 def test_entities_without_any_data(db_path, tmp_path):
     store = ExtraStore(tmp_path / "mcp.db")
     entities = {e.key: e for e in build_entities(Sources(GarminDB(tmp_path / "none.db"), store), {}, TODAY)}
-    assert entities["load_balance"].payload() == "None"
-    assert entities["workout_today"].state == "none"
+    assert entities["stamina"].payload() == "None" and entities["training_plan"].payload() == "None"
     assert entities["problem"].state is True and "missing" in entities["problem"].attributes["problems"][0]
 
 
@@ -348,27 +339,30 @@ def test_mqtt_discovery_values_and_removal(collected, garmin_db):
     publisher._on_connect(client, None, None, 0)
     publisher.publish(entities)
     topics = {t: p for t, p, _ in client.messages}
-    config = json.loads(topics["homeassistant/sensor/garmin_mcp/load_low_aerobic/config"])
-    assert config["unique_id"] == "garmin_mcp_load_low_aerobic"
-    assert config["default_entity_id"] == "sensor.garmin_load_low_aerobic"
+    config = json.loads(topics["homeassistant/sensor/garmin_mcp/race_5k/config"])
+    assert config["unique_id"] == "garmin_mcp_race_5k"
+    assert config["default_entity_id"] == "sensor.garmin_race_5k"
     assert config["device"]["identifiers"] == ["garmin_mcp"] and config["availability_topic"] == AVAILABILITY
-    assert topics["garmin_mcp/load_low_aerobic/state"] == "1066.45"
-    assert json.loads(topics["garmin_mcp/load_low_aerobic/attributes"])["target_min"] == 474
+    assert config["unit_of_measurement"] == "s" and config["suggested_display_precision"] == 0
+    assert topics["garmin_mcp/race_5k/state"] == "1295.0"
+    assert json.loads(topics["garmin_mcp/race_5k/attributes"])["day"] == "2026-01-03"
+    assert "suggested_display_precision" not in json.loads(topics["homeassistant/sensor/garmin_mcp/training_plan/config"])
     assert "entity_category" in json.loads(topics["homeassistant/sensor/garmin_mcp/fit_backlog/config"])
     assert "homeassistant/binary_sensor/garmin_mcp/problem/config" in topics
     # Nothing changed: nothing is sent again
     client.messages.clear()
     assert publisher.publish(entities) == 0
-    # A restart, and the sensor has gone: it is removed from Home Assistant
-    announced = dict(publisher.announced)
+    # A restart, and entities have gone (one from an older version among them): removed from Home Assistant
+    announced = dict(publisher.announced) | {
+        "sensor_16823_battery_low": "homeassistant/binary_sensor/garmin_mcp/sensor_16823_battery_low/config"}
     later = MqttPublisher("core-mosquitto", 1883, None, None, "x", client_factory=FakeMqtt, announced=announced)
     later.start()
     later._on_connect(later.client, None, None, 0)
-    later.publish([e for e in entities if not e.key.startswith("sensor_16823")])
+    later.publish([e for e in entities if e.key != "moves_today"])
     removed = [t for t, p, _ in later.client.messages if p == "" and t.endswith("/config")]
     assert sorted(removed) == ["homeassistant/binary_sensor/garmin_mcp/sensor_16823_battery_low/config",
-                               "homeassistant/sensor/garmin_mcp/sensor_16823_battery/config"]
-    assert "sensor_16823_battery" not in later.announced
+                               "homeassistant/sensor/garmin_mcp/moves_today/config"]
+    assert "moves_today" not in later.announced and "sensor_16823_battery_low" not in later.announced
 
 
 # Tools --------------------------------------------------------------------------------------
