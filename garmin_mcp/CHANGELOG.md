@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3-ha5
+
+- **Home Assistant entities: only what Home Assistant lacks.** What the Garmin Connect integration already has, as a state or an attribute, is no longer published over MQTT: the training load balance (low/high aerobic, anaerobic, verdict), acute and chronic load and their ratio, lactate threshold heart rate, FTP and power-to-weight, today's and the next workout, the goal race, sensor batteries and the last sync. Template sensors over the integration's entities give you those; all of it is still in the MCP server's extras. VO2 max (to a tenth; the integration rounds it) and the lactate threshold pace (the integration has only the speed) stay. About 20 entities remain, down from about 50; the others are removed from Home Assistant on the first start.
+- Discovery sends a suggested display precision (whole numbers for loads, percentages and times). Times stay in seconds: set the display unit to minutes or hours in the entity's settings.
+
 ## 0.1.3-ha4
 
 - **Extras**: the MCP server now also fetches what the Garmin Connect app doesn't collect, with the app's own sign-in and read-only: training load balance (low/high aerobic and anaerobic load with Garmin's target ranges, and its verdict), the optimal chronic load range, running tolerance, stamina, FTP and power-to-weight history for every sport, movement the watch detected on its own, the workout calendar (Garmin Coach sessions included, with steps and targets for today's and the next workout), the training plan's detail (week, phase), how many planned workouts were done, which planned workout an activity followed, paired sensors and their batteries, and the watch's last sync. Recent data every hour (`mcp.extras_interval_minutes`); history goes back a year (`mcp.extras_history_days`), one request a minute.

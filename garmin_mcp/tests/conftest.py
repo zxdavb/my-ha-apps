@@ -70,50 +70,136 @@ def db_path(tmp_path) -> Path:
     db = sqlite3.connect(path)
     db.execute("PRAGMA journal_mode=WAL")
     db.executescript(schema())
-    db.executemany("INSERT INTO daily VALUES (?, ?, ?)", [
-        ("hr_resting", "2026-01-01", 50), ("hr_resting", "2026-01-02", 52), ("hr_resting", "2026-02-01", 48),
-        ("steps", "2026-01-01", 10000), ("steps", "2026-01-02", 12000), ("new_metric_s", "2026-01-01", 5),
-    ])
-    activity = {"activityId": 111, "hrTimeInZone_1": 600, "hrTimeInZone_2": 1200, "avgPower": 250}
+    db.executemany(
+        "INSERT INTO daily VALUES (?, ?, ?)",
+        [
+            ("hr_resting", "2026-01-01", 50),
+            ("hr_resting", "2026-01-02", 52),
+            ("hr_resting", "2026-02-01", 48),
+            ("steps", "2026-01-01", 10000),
+            ("steps", "2026-01-02", 12000),
+            ("new_metric_s", "2026-01-01", 5),
+        ],
+    )
+    activity = {
+        "activityId": 111,
+        "hrTimeInZone_1": 600,
+        "hrTimeInZone_2": 1200,
+        "avgPower": 250,
+    }
     db.execute(
         "INSERT INTO activities (id, start_ts, start_local, day, type, name, distance_m, duration_s, avg_hr,"
         " avg_speed, calories, training_load, aerobic_te, anaerobic_te, location, has_track, body) VALUES"
         " (111, 1767254400, '2026-01-01 08:00:00', '2026-01-01', 'running', 'Morning Run', 10000, 3000, 150,"
-        " 3.33, 700.4, 120, 3.5999999046325684, 2.4000000953674316, 'Bristol', 1, ?)", (pack(activity),))
+        " 3.33, 700.4, 120, 3.5999999046325684, 2.4000000953674316, 'Bristol', 1, ?)",
+        (pack(activity),),
+    )
     db.execute(
         "INSERT INTO activities (id, start_ts, start_local, day, type, name, distance_m, duration_s, has_track, body)"
-        " VALUES (222, 1767340800, '2026-01-02 18:00:00', '2026-01-02', 'strength_training', 'Gym', 0, 2400, 0, NULL)")
+        " VALUES (222, 1767340800, '2026-01-02 18:00:00', '2026-01-02', 'strength_training', 'Gym', 0, 2400, 0, NULL)"
+    )
     details = {
-        "splits": {"lapDTOs": [{"distance": 5000, "duration": 1500, "averageHR": 148},
-                               {"distance": 5000, "duration": 1500, "averageHR": 152}]},
-        "details": {"metricDescriptors": [{"key": "directHeartRate", "metricsIndex": 0},
-                                          {"key": "sumDuration", "metricsIndex": 1}],
-                    "activityDetailMetrics": [{"metrics": [140 + i % 10, i * 10]} for i in range(100)]},
-        "weather": {"temp": 55, "apparentTemp": 55, "dewPoint": 54, "relativeHumidity": 94, "windSpeed": 10,
-                    "windDirectionCompassPoint": "sw", "weatherTypeDTO": {"desc": "Mist"}, "ignored": 1},
+        "splits": {
+            "lapDTOs": [
+                {"distance": 5000, "duration": 1500, "averageHR": 148},
+                {"distance": 5000, "duration": 1500, "averageHR": 152},
+            ]
+        },
+        "details": {
+            "metricDescriptors": [
+                {"key": "directHeartRate", "metricsIndex": 0},
+                {"key": "sumDuration", "metricsIndex": 1},
+            ],
+            "activityDetailMetrics": [
+                {"metrics": [140 + i % 10, i * 10]} for i in range(100)
+            ],
+        },
+        "weather": {
+            "temp": 55,
+            "apparentTemp": 55,
+            "dewPoint": 54,
+            "relativeHumidity": 94,
+            "windSpeed": 10,
+            "windDirectionCompassPoint": "sw",
+            "weatherTypeDTO": {"desc": "Mist"},
+            "ignored": 1,
+        },
     }
     db.execute("INSERT INTO activity_details VALUES (111, 0, ?)", (pack(details),))
-    sets = {"sets": {"exerciseSets": [{"setType": "ACTIVE", "repetitionCount": 8, "weight": 60000,
-                                       "exercises": [{"name": "BARBELL_SQUAT"}]}, {"setType": "REST"}]}}
+    sets = {
+        "sets": {
+            "exerciseSets": [
+                {
+                    "setType": "ACTIVE",
+                    "repetitionCount": 8,
+                    "weight": 60000,
+                    "exercises": [{"name": "BARBELL_SQUAT"}],
+                },
+                {"setType": "REST"},
+            ]
+        }
+    }
     db.execute("INSERT INTO activity_details VALUES (222, 0, ?)", (pack(sets),))
-    db.execute("INSERT INTO tracks VALUES (111, 0, ?)", (json.dumps([[51.45 + i / 1000, -2.58, 10] for i in range(100)]),))
-    db.execute("INSERT INTO intraday VALUES ('hr', '2026-01-01', ?)", (json.dumps([[0, 55], [5, 54], [725, 90]]),))
-    night = {"start": 1767222000, "end": 1767250800, "offset_min": 0,
-             "stages": [[0, 30, "light"], [30, 90, "deep"]], "restless": 3,
-             # About every minute, as Garmin sends them
-             "hr": [[m, 50 + m % 4] for m in range(480)], "spo2": [[m, 95] for m in range(480)]}
-    db.execute("INSERT INTO intraday VALUES ('sleep', '2026-01-01', ?)", (json.dumps(night),))
-    db.execute("INSERT INTO events VALUES ('weight', '1', 1767254400, '2026-01-01', ?)", (json.dumps({"weight": 76800}),))
-    db.execute("INSERT INTO snapshots VALUES ('gear', 0, ?)", (pack([{"displayName": "Shoes"}]),))
+    db.execute(
+        "INSERT INTO tracks VALUES (111, 0, ?)",
+        (json.dumps([[51.45 + i / 1000, -2.58, 10] for i in range(100)]),),
+    )
+    db.execute(
+        "INSERT INTO intraday VALUES ('hr', '2026-01-01', ?)",
+        (json.dumps([[0, 55], [5, 54], [725, 90]]),),
+    )
+    night = {
+        "start": 1767222000,
+        "end": 1767250800,
+        "offset_min": 0,
+        "stages": [[0, 30, "light"], [30, 90, "deep"]],
+        "restless": 3,
+        # About every minute, as Garmin sends them
+        "hr": [[m, 50 + m % 4] for m in range(480)],
+        "spo2": [[m, 95] for m in range(480)],
+    }
+    db.execute(
+        "INSERT INTO intraday VALUES ('sleep', '2026-01-01', ?)", (json.dumps(night),)
+    )
+    db.execute(
+        "INSERT INTO events VALUES ('weight', '1', 1767254400, '2026-01-01', ?)",
+        (json.dumps({"weight": 76800}),),
+    )
+    db.execute(
+        "INSERT INTO snapshots VALUES ('gear', 0, ?)",
+        (pack([{"displayName": "Shoes"}]),),
+    )
     zones = [
-        {"sport": "DEFAULT", "zone1Floor": 100, "zone2Floor": 120, "zone3Floor": 140, "zone4Floor": 160,
-         "zone5Floor": 175, "maxHeartRateUsed": 190},
-        {"sport": "RUNNING", "zone1Floor": 104, "zone2Floor": 124, "zone3Floor": 144, "zone4Floor": 164,
-         "zone5Floor": 178, "maxHeartRateUsed": 192},
+        {
+            "sport": "DEFAULT",
+            "zone1Floor": 100,
+            "zone2Floor": 120,
+            "zone3Floor": 140,
+            "zone4Floor": 160,
+            "zone5Floor": 175,
+            "maxHeartRateUsed": 190,
+        },
+        {
+            "sport": "RUNNING",
+            "zone1Floor": 104,
+            "zone2Floor": 124,
+            "zone3Floor": 144,
+            "zone4Floor": 164,
+            "zone5Floor": 178,
+            "maxHeartRateUsed": 192,
+        },
     ]
-    db.execute("INSERT INTO snapshots VALUES ('heart_rate_zones', 0, ?)", (pack(zones),))
-    db.execute("INSERT INTO raw VALUES ('sleep', '2026-01-01_2026-01-28', 0, ?)", (pack([{"calendarDate": "2026-01-01"}]),))
-    db.execute("INSERT INTO progress VALUES ('sleep', '2025-01-01', 1, ?, NULL, 10)", (int(time.time()) - 600,))
+    db.execute(
+        "INSERT INTO snapshots VALUES ('heart_rate_zones', 0, ?)", (pack(zones),)
+    )
+    db.execute(
+        "INSERT INTO raw VALUES ('sleep', '2026-01-01_2026-01-28', 0, ?)",
+        (pack([{"calendarDate": "2026-01-01"}]),),
+    )
+    db.execute(
+        "INSERT INTO progress VALUES ('sleep', '2025-01-01', 1, ?, NULL, 10)",
+        (int(time.time()) - 600,),
+    )
     db.execute("INSERT INTO coverage VALUES ('sleep', '2026-01-02')")
     db.commit()
     db.close()
@@ -123,7 +209,10 @@ def db_path(tmp_path) -> Path:
 def fit_zip() -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("111_ACTIVITY.fit", (HERE / "files" / "activity-small-fenix2-run.fit").read_bytes())
+        archive.writestr(
+            "111_ACTIVITY.fit",
+            (HERE / "files" / "activity-small-fenix2-run.fit").read_bytes(),
+        )
     return buffer.getvalue()
 
 
@@ -138,7 +227,9 @@ class FakeGarmin(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def _send(self, status: int, body: bytes = b"", ctype: str = "application/json") -> None:
+    def _send(
+        self, status: int, body: bytes = b"", ctype: str = "application/json"
+    ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -146,17 +237,26 @@ class FakeGarmin(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        FakeGarmin.requests.append(("POST", self.path, self.headers.get("Authorization")))
-        if self.path.endswith("/personal-api-key/token") and self.headers.get("Authorization") == f"ApiKey {self.key}":
+        FakeGarmin.requests.append(
+            ("POST", self.path, self.headers.get("Authorization"))
+        )
+        if (
+            self.path.endswith("/personal-api-key/token")
+            and self.headers.get("Authorization") == f"ApiKey {self.key}"
+        ):
             payload = json.dumps({"exp": int(time.time()) + 86400}).encode()
             import base64
 
-            token = "e30." + base64.urlsafe_b64encode(payload).decode().rstrip("=") + ".sig"
+            token = (
+                "e30." + base64.urlsafe_b64encode(payload).decode().rstrip("=") + ".sig"
+            )
             return self._send(200, token.encode(), "text/plain")
         return self._send(401)
 
     def do_GET(self):
-        FakeGarmin.requests.append(("GET", self.path, self.headers.get("Authorization")))
+        FakeGarmin.requests.append(
+            ("GET", self.path, self.headers.get("Authorization"))
+        )
         if not (self.headers.get("Authorization") or "").startswith("Bearer e30."):
             return self._send(403, b"{}")
         if FakeGarmin.rate_limited:
@@ -164,7 +264,11 @@ class FakeGarmin(BaseHTTPRequestHandler):
         match = re.fullmatch(r"/download-service/files/activity/(\d+)", self.path)
         if match:
             content = FakeGarmin.files.get(int(match.group(1)))
-            return self._send(200, content, "application/zip") if content else self._send(404)
+            return (
+                self._send(200, content, "application/zip")
+                if content
+                else self._send(404)
+            )
         return self._send(404)
 
 

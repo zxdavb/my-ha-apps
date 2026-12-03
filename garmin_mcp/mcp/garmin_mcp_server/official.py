@@ -43,7 +43,9 @@ class ApiError(RuntimeError):
 def _jwt_expiry(token: str) -> float | None:
     try:
         payload = token.split(".")[1]
-        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        claims = json.loads(
+            base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
+        )
         return float(claims["exp"])
     except (IndexError, KeyError, ValueError, TypeError):
         return None
@@ -84,11 +86,17 @@ class PersonalApi:
 
     def token(self, force: bool = False) -> str:
         if not self.configured:
-            raise NotConfigured("No Garmin Personal API key is set (app option mcp.personal_api_key).")
+            raise NotConfigured(
+                "No Garmin Personal API key is set (app option mcp.personal_api_key)."
+            )
         with self._lock:
             if self._token is None and not force:
                 self._load_cached()
-            if not force and self._token and self._expires - time.time() > TOKEN_MARGIN_S:
+            if (
+                not force
+                and self._token
+                and self._expires - time.time() > TOKEN_MARGIN_S
+            ):
                 return self._token
             response = self._session.post(
                 self.base_url + TOKEN_PATH,
@@ -98,8 +106,15 @@ class PersonalApi:
             self.requests += 1
             if response.status_code != 200:
                 self.last_error = f"token request failed: HTTP {response.status_code}"
-                hint = " The key may be expired, deleted or pasted incompletely." if response.status_code == 401 else ""
-                raise ApiError(response.status_code, f"Garmin refused the Personal API key (HTTP {response.status_code}).{hint}")
+                hint = (
+                    " The key may be expired, deleted or pasted incompletely."
+                    if response.status_code == 401
+                    else ""
+                )
+                raise ApiError(
+                    response.status_code,
+                    f"Garmin refused the Personal API key (HTTP {response.status_code}).{hint}",
+                )
             token = response.text.strip().strip('"')
             self._token = token
             self._expires = _jwt_expiry(token) or time.time() + 23 * 3600
@@ -109,7 +124,9 @@ class PersonalApi:
 
     # Data --------------------------------------------------------------
 
-    def get(self, path: str, params: dict | None = None, accept: str = "application/json") -> requests.Response:
+    def get(
+        self, path: str, params: dict | None = None, accept: str = "application/json"
+    ) -> requests.Response:
         for attempt in (1, 2):
             token = self.token(force=attempt == 2)
             response = self._session.get(
@@ -123,11 +140,16 @@ class PersonalApi:
                 continue  # token revoked or expired early: get a new one once
             if response.status_code != 200:
                 self.last_error = f"GET {path}: HTTP {response.status_code}"
-                raise ApiError(response.status_code, f"Garmin Personal API answered HTTP {response.status_code} for {path}")
+                raise ApiError(
+                    response.status_code,
+                    f"Garmin Personal API answered HTTP {response.status_code} for {path}",
+                )
             self.last_error = None
             return response
         raise AssertionError("unreachable")
 
     def download_activity_file(self, activity_id: int) -> bytes:
         """The original activity file as Garmin serves it (normally a ZIP holding a .fit)."""
-        return self.get(ACTIVITY_FILE_PATH.format(activity_id=int(activity_id)), accept="*/*").content
+        return self.get(
+            ACTIVITY_FILE_PATH.format(activity_id=int(activity_id)), accept="*/*"
+        ).content

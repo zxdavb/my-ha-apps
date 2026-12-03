@@ -80,11 +80,19 @@ class FitStore:
 
     def entry(self, activity_id: int) -> dict | None:
         with self._index() as db:
-            row = db.execute("SELECT * FROM fit_files WHERE activity_id = ?", (int(activity_id),)).fetchone()
+            row = db.execute(
+                "SELECT * FROM fit_files WHERE activity_id = ?", (int(activity_id),)
+            ).fetchone()
         return dict(row) if row else None
 
-    def _record(self, activity_id: int, status: str, filename: str | None = None, size: int | None = None,
-                error: str | None = None) -> None:
+    def _record(
+        self,
+        activity_id: int,
+        status: str,
+        filename: str | None = None,
+        size: int | None = None,
+        error: str | None = None,
+    ) -> None:
         with self._lock, self._index() as db:
             db.execute(
                 "INSERT INTO fit_files VALUES (?, ?, ?, ?, ?, 1, ?) ON CONFLICT(activity_id) DO UPDATE SET"
@@ -118,7 +126,11 @@ class FitStore:
             filename, content = extract(payload, activity_id)
         except ApiError as e:
             if e.status == 404:
-                self._record(activity_id, "none", error="Garmin has no file for this activity (HTTP 404)")
+                self._record(
+                    activity_id,
+                    "none",
+                    error="Garmin has no file for this activity (HTTP 404)",
+                )
             else:
                 self._record(activity_id, "error", error=str(e))
             raise
@@ -136,8 +148,12 @@ class FitStore:
 
     def stats(self) -> dict:
         with self._index() as db:
-            by_status = {r[0]: {"files": r[1], "bytes": r[2] or 0}
-                         for r in db.execute("SELECT status, COUNT(*), SUM(bytes) FROM fit_files GROUP BY status")}
+            by_status = {
+                r[0]: {"files": r[1], "bytes": r[2] or 0}
+                for r in db.execute(
+                    "SELECT status, COUNT(*), SUM(bytes) FROM fit_files GROUP BY status"
+                )
+            }
         try:
             activities = self.garmin_db.scalar("SELECT COUNT(*) FROM activities") or 0
         except Exception:  # noqa: BLE001 - the app's database may not exist yet
@@ -153,11 +169,16 @@ class FitStore:
     def _next_missing(self) -> int | None:
         """Newest activity with no file kept and no recent attempt."""
         with self._index() as db:
-            done = {r[0] for r in db.execute(
-                "SELECT activity_id FROM fit_files WHERE status IN ('ok', 'none') OR (status = 'error' AND fetched_at > ?)",
-                (int(time.time()) - RETRY_ERROR_S,),
-            )}
-        for row in self.garmin_db.query("SELECT id FROM activities ORDER BY start_ts DESC"):
+            done = {
+                r[0]
+                for r in db.execute(
+                    "SELECT activity_id FROM fit_files WHERE status IN ('ok', 'none') OR (status = 'error' AND fetched_at > ?)",
+                    (int(time.time()) - RETRY_ERROR_S,),
+                )
+            }
+        for row in self.garmin_db.query(
+            "SELECT id FROM activities ORDER BY start_ts DESC"
+        ):
             if row["id"] not in done:
                 return row["id"]
         return None
@@ -173,7 +194,9 @@ class FitStore:
                 self.backfill_note = f"waiting for the Garmin Connect database ({e})"
                 continue
             if activity_id is None:
-                self.backfill_note = "complete: every activity's file is kept or Garmin has none"
+                self.backfill_note = (
+                    "complete: every activity's file is kept or Garmin has none"
+                )
                 continue
             try:
                 self.get(activity_id)
@@ -184,10 +207,14 @@ class FitStore:
             except ApiError as e:
                 if e.status == 429:
                     self.backfill_paused_until = time.time() + BACKOFF_RATE_LIMIT_S
-                    self.backfill_note = "paused for an hour: Garmin rate limit (HTTP 429)"
+                    self.backfill_note = (
+                        "paused for an hour: Garmin rate limit (HTTP 429)"
+                    )
                 elif e.status in (401, 403):
                     self.backfill_paused_until = time.time() + BACKOFF_AUTH_S
-                    self.backfill_note = f"paused for 6 hours: Garmin refused access (HTTP {e.status})"
+                    self.backfill_note = (
+                        f"paused for 6 hours: Garmin refused access (HTTP {e.status})"
+                    )
                 else:
                     self.backfill_note = f"activity {activity_id}: {e}"
                 logger.warning("FIT backfill: %s", self.backfill_note)
@@ -230,20 +257,41 @@ def _message_dict(message, units: dict[str, str]) -> dict:
         if field.units:
             units.setdefault(field.name, field.units)
     # Newer devices write speeds and altitudes twice (avg_speed and enhanced_avg_speed): keep one
-    for name in [k for k in out if f"enhanced_{k}" in out and out[f"enhanced_{k}"] == out[k]]:
+    for name in [
+        k for k in out if f"enhanced_{k}" in out and out[f"enhanced_{k}"] == out[k]
+    ]:
         del out[name]
     return out
 
 
 # The lap fields shown unless include_laps asks for every field
-_LAP_SUMMARY = ("start_time", "total_elapsed_time", "total_timer_time", "total_distance", "avg_heart_rate",
-                "max_heart_rate", "enhanced_avg_speed", "avg_speed", "avg_power", "normalized_power", "avg_cadence",
-                "avg_running_cadence", "total_ascent", "intensity", "lap_trigger")
+_LAP_SUMMARY = (
+    "start_time",
+    "total_elapsed_time",
+    "total_timer_time",
+    "total_distance",
+    "avg_heart_rate",
+    "max_heart_rate",
+    "enhanced_avg_speed",
+    "avg_speed",
+    "avg_power",
+    "normalized_power",
+    "avg_cadence",
+    "avg_running_cadence",
+    "total_ascent",
+    "intensity",
+    "lap_trigger",
+)
 
 
-def summarize(path: Path, include_records: bool = False, max_records: int = 500,
-              record_fields: list[str] | None = None, include_laps: bool = False,
-              include_events: bool = False) -> dict:
+def summarize(
+    path: Path,
+    include_records: bool = False,
+    max_records: int = 500,
+    record_fields: list[str] | None = None,
+    include_laps: bool = False,
+    include_events: bool = False,
+) -> dict:
     """What a FIT file holds: sessions, laps, device, the fields recorded, optionally thinned records.
 
     Values are plain numbers; their units are listed once, in `units`. Laps come as a short
@@ -252,35 +300,67 @@ def summarize(path: Path, include_records: bool = False, max_records: int = 500,
     from fitparse import FitFile
 
     if path.suffix.lower() != ".fit":
-        return {"file": path.name, "bytes": path.stat().st_size,
-                "note": f"Garmin's original file is {path.suffix} (not FIT); it was kept but is not parsed here."}
+        return {
+            "file": path.name,
+            "bytes": path.stat().st_size,
+            "note": f"Garmin's original file is {path.suffix} (not FIT); it was kept but is not parsed here.",
+        }
     fit = FitFile(str(path))
     units: dict[str, str] = {}
     result: dict[str, Any] = {"file": path.name, "bytes": path.stat().st_size}
-    for name in ("file_id", "device_info", "sport", "session", "lap", "hrv", "event", "workout", "zones_target",
-                 "user_profile", "time_in_zone"):
+    for name in (
+        "file_id",
+        "device_info",
+        "sport",
+        "session",
+        "lap",
+        "hrv",
+        "event",
+        "workout",
+        "zones_target",
+        "user_profile",
+        "time_in_zone",
+    ):
         messages = [_message_dict(m, units) for m in fit.get_messages(name)]
         messages = [m for m in messages if m]
         if not messages:
             continue
         if name == "device_info":
-            messages = [m for m in messages if m.get("manufacturer") or m.get("product_name")][:10]
+            messages = [
+                m for m in messages if m.get("manufacturer") or m.get("product_name")
+            ][:10]
         if name == "hrv":
             # Beat-to-beat intervals: give the count, not thousands of numbers
-            result["hrv_beat_intervals"] = sum(len(m.get("time") or []) if isinstance(m.get("time"), list) else 1
-                                               for m in messages)
+            result["hrv_beat_intervals"] = sum(
+                len(m.get("time") or []) if isinstance(m.get("time"), list) else 1
+                for m in messages
+            )
             continue
         if name == "event" and not include_events:
-            result["events"] = {"count": len(messages), "note": "include_events=true lists them"}
+            result["events"] = {
+                "count": len(messages),
+                "note": "include_events=true lists them",
+            }
             continue
         if name == "lap" and not include_laps:
             messages = [{k: m[k] for k in _LAP_SUMMARY if k in m} for m in messages]
-            result["laps_note"] = "main fields only; include_laps=true gives every field"
+            result["laps_note"] = (
+                "main fields only; include_laps=true gives every field"
+            )
         if name == "event":
             messages = messages[:100]
-        result[{"session": "sessions", "lap": "laps", "event": "events"}.get(name, name)] = messages
+        result[
+            {"session": "sessions", "lap": "laps", "event": "events"}.get(name, name)
+        ] = messages
     records = list(fit.get_messages("record"))
-    fields = sorted({f.name for r in records[:200] for f in r if f.value is not None and not f.name.startswith("unknown_")})
+    fields = sorted(
+        {
+            f.name
+            for r in records[:200]
+            for f in r
+            if f.value is not None and not f.name.startswith("unknown_")
+        }
+    )
     result["records"] = {"count": len(records), "fields": fields}
     if include_records and records:
         step = max(1, -(-len(records) // max_records))
@@ -303,6 +383,8 @@ def summarize(path: Path, include_records: bool = False, max_records: int = 500,
         result["records"]["every_nth"] = step
         result["records"]["rows"] = sampled
     # Only the units of fields that are in this answer
-    shown = json.dumps({k: v for k, v in result.items() if k != "records"}) + json.dumps(result["records"].get("rows", [])[:1])
+    shown = json.dumps(
+        {k: v for k, v in result.items() if k != "records"}
+    ) + json.dumps(result["records"].get("rows", [])[:1])
     result["units"] = {k: v for k, v in sorted(units.items()) if f'"{k}"' in shown}
     return result

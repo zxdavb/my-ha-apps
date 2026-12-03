@@ -47,7 +47,11 @@ if hasattr(sqlite3, "SQLITE_RECURSIVE"):
 def _authorizer(action: int, arg1: Any, arg2: Any, db_name: Any, source: Any) -> int:
     if action in _ALLOWED_ACTIONS:
         return sqlite3.SQLITE_OK
-    if action == sqlite3.SQLITE_PRAGMA and arg1 in ("table_info", "table_list", "index_list"):
+    if action == sqlite3.SQLITE_PRAGMA and arg1 in (
+        "table_info",
+        "table_list",
+        "index_list",
+    ):
         return sqlite3.SQLITE_OK
     return sqlite3.SQLITE_DENY
 
@@ -65,27 +69,37 @@ class GarminDB:
     def daily_source(self) -> str:
         """SQL for every daily value: the app's, plus the extras' (their metric names never overlap)."""
         if self.has_extra:
-            return ("(SELECT metric, day, value FROM main.daily UNION ALL"
-                    " SELECT metric, day, value FROM extra.extra_daily)")
+            return (
+                "(SELECT metric, day, value FROM main.daily UNION ALL"
+                " SELECT metric, day, value FROM extra.extra_daily)"
+            )
         return "daily"
 
     @contextmanager
-    def connect(self, sql_tool: bool = False, timeout_s: float = 10.0) -> Iterator[sqlite3.Connection]:
+    def connect(
+        self, sql_tool: bool = False, timeout_s: float = 10.0
+    ) -> Iterator[sqlite3.Connection]:
         if not self.path.exists():
             raise DatabaseMissing(
                 f"{self.path} does not exist yet: sign in to Garmin in the app's dashboard and let the first update run."
             )
-        db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=30, check_same_thread=False)
+        db = sqlite3.connect(
+            f"file:{self.path}?mode=ro", uri=True, timeout=30, check_same_thread=False
+        )
         try:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA query_only = ON")
             db.create_function("unpack", 1, _unpack_sql, deterministic=True)
             if self.has_extra:
-                db.execute("ATTACH DATABASE ? AS extra", (f"file:{self.extra_path}?mode=ro",))
+                db.execute(
+                    "ATTACH DATABASE ? AS extra", (f"file:{self.extra_path}?mode=ro",)
+                )
             if sql_tool:
                 deadline = time.monotonic() + timeout_s
                 db.set_authorizer(_authorizer)
-                db.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10_000)
+                db.set_progress_handler(
+                    lambda: 1 if time.monotonic() > deadline else 0, 10_000
+                )
             yield db
         finally:
             db.close()
@@ -125,7 +139,12 @@ class GarminDB:
                 if "interrupted" in str(e):
                     raise TimeoutError(f"query took longer than {timeout_s:g}s") from e
                 raise
-        return {"columns": columns, "rows": rows, "row_count": len(rows), "truncated": truncated}
+        return {
+            "columns": columns,
+            "rows": rows,
+            "row_count": len(rows),
+            "truncated": truncated,
+        }
 
 
 def _cell(value: Any) -> Any:
