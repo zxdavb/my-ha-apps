@@ -16,10 +16,13 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field
 
+from .extras import Collector, ExtraStore
 from .fitstore import FitStore
 from .official import PersonalApi
+from .publish import MqttPublisher, Sources, build_entities
 from .store import GarminDB
 from .tools import Tools
+from .unofficial import TOKEN_FILE, ConnectApi
 
 logger = logging.getLogger("garmin_mcp")
 
@@ -29,7 +32,9 @@ FETCHES = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHin
 
 INSTRUCTIONS = """\
 Garmin Connect data for one person, from a local copy of their whole history (kept by the Garmin
-Connect Home Assistant app) plus activity FIT files fetched on demand from Garmin's official API.
+Connect Home Assistant app) plus activity FIT files fetched on demand from Garmin's official API,
+plus extras this server fetches itself (training load balance, running tolerance, stamina, FTP and
+power-to-weight history, detected movement, the workout calendar and training plan, paired sensors).
 Read-only. Start with get_status (how fresh the data is) or list_metrics (what daily values exist).
 Daily values are per calendar day; sleep values belong to the night ending on that day. Times are
 local. Prefer get_daily_series with week/month buckets for long periods. Use query_sql for anything
@@ -155,8 +160,13 @@ def build(tools: Tools, host: str, port: int) -> FastMCP:
         return tools.list_events(kind, start, end, limit)
 
     @tool()
-    def get_snapshot(name: Annotated[str, Field(description="e.g. personal_records, gear, devices, lifetime (see describe_database)")]) -> Any:
-        """Things that only exist as 'now': personal records, gear, devices, lifetime totals, goals, zones, workouts."""
+    def get_snapshot(name: Annotated[str, Field(description=(
+            "e.g. personal_records, gear, devices, lifetime; or one of the extras: training_load_balance,"
+            " scheduled_workouts, training_plan, plan_adherence, paired_sensors, stamina, running_tolerance,"
+            " power_to_weight (describe_database lists them all)"))]) -> Any:
+        """Things that only exist as 'now': personal records, gear, devices, lifetime totals, goals, zones, workouts;
+        and the extras' now values: training load balance, upcoming and recent scheduled workouts (with steps),
+        the training plan, how many planned workouts were done, paired sensors and their batteries."""
         return tools.get_snapshot(name)
 
     @tool()
@@ -200,13 +210,32 @@ def main() -> None:
     port = int(os.getenv("GARMIN_MCP_PORT", "8020"))
     token = os.getenv("GARMIN_MCP_HTTP_TOKEN", "").strip()
 
-    db = GarminDB(data_dir / "garmin.db")
+    store_dir.mkdir(parents=True, exist_ok=True)
+    extras = ExtraStore(store_dir / "mcp.db")
+    db = GarminDB(data_dir / "garmin.db", store_dir / "mcp.db")
     api = PersonalApi(os.getenv("GARMIN_PERSONAL_API_KEY"), store_dir / "personal_api_token.json",
                       os.getenv("GARMIN_PERSONAL_API_URL") or "https://personal.connectapi.garmin.com")
     fits = FitStore(store_dir, api, db)
-    mcp = build(Tools(db, fits), "0.0.0.0", port)
 
     stop = threading.Event()
+    collector = None
+    if os.getenv("GARMIN_MCP_EXTRAS", "true") == "true":
+        collector = Collector(ConnectApi(Path(os.getenv("GARMIN_TOKEN_FILE", str(TOKEN_FILE)))), extras, db,
+                              interval_s=60 * float(os.getenv("GARMIN_MCP_EXTRAS_MINUTES", "60")),
+                              history_days=int(os.getenv("GARMIN_MCP_EXTRAS_HISTORY_DAYS", "365")))
+        threading.Thread(target=collector.run_forever, args=(stop,), name="extras", daemon=True).start()
+    publisher = None
+    if os.getenv("GARMIN_MCP_MQTT", "true") == "true" and os.getenv("MQTT_HOST"):
+        publisher = MqttPublisher(os.environ["MQTT_HOST"], int(os.getenv("MQTT_PORT", "1883")), os.getenv("MQTT_USER"),
+                                  os.getenv("MQTT_PASSWORD"), os.getenv("GARMIN_MCP_VERSION", ""),
+                                  announced=extras.current("mqtt_entities") or {})
+        publisher.start()
+        threading.Thread(target=publish_forever, args=(publisher, extras, db, fits, api, collector, stop),
+                         name="mqtt", daemon=True).start()
+    elif os.getenv("GARMIN_MCP_MQTT", "true") == "true":
+        logger.warning("No MQTT broker found (install the Mosquitto broker app): Home Assistant entities are off.")
+    mcp = build(Tools(db, fits, extras, collector, publisher), "0.0.0.0", port)
+
     interval = float(os.getenv("GARMIN_MCP_FIT_BACKFILL_SECONDS", "120"))
     if api.configured and os.getenv("GARMIN_MCP_FIT_BACKFILL", "true") == "true":
         threading.Thread(target=fits.backfill_forever, args=(interval, stop), name="fit-backfill", daemon=True).start()
@@ -235,3 +264,43 @@ def main() -> None:
         uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning")
     finally:
         stop.set()
+        if publisher:
+            publisher.stop()
+
+
+PUBLISH_EVERY_S = 300
+
+
+def health(fits: FitStore, api: PersonalApi, collector: Collector | None) -> dict:
+    """What the Home Assistant health entities show, besides the databases' own state."""
+    problems = []
+    if api.configured and api.last_error:
+        problems.append(f"Personal API: {api.last_error}")
+    if collector and collector.note.startswith("paused"):
+        problems.append(f"Extras: {collector.note}")
+    backlog = None
+    if api.configured:
+        stats = fits.stats()
+        if stats.get("activities_in_database") is not None:
+            backlog = max(0, stats["activities_in_database"] - stats["kept"]["files"] - stats["no_file_at_garmin"])
+    return {"problems": problems, "fit_backlog": backlog,
+            "extras": collector.status() if collector else {"state": "off"}}
+
+
+def publish_forever(publisher: MqttPublisher, extras: ExtraStore, db: GarminDB, fits: FitStore, api: PersonalApi,
+                    collector: Collector | None, stop: threading.Event) -> None:
+    """Sends the entities every 5 minutes, and at once when the extras have new data."""
+    sources = Sources(db, extras)
+    while not stop.is_set():
+        if not publisher.connected.wait(30):
+            continue  # not connected (yet): paho reconnects by itself
+        try:
+            if publisher.publish(build_entities(sources, health(fits, api, collector))):
+                extras.put_current("mqtt_entities", publisher.announced)
+        except Exception:  # keep publishing on the next round
+            logger.exception("Publishing to MQTT failed")
+        if collector:
+            collector.changed.wait(PUBLISH_EVERY_S)
+            collector.changed.clear()
+        else:
+            stop.wait(PUBLISH_EVERY_S)

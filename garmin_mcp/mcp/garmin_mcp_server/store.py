@@ -3,6 +3,9 @@
 The database is written by the Garmin Connect app in the same container (WAL mode). Every
 connection here is opened read-only (`mode=ro`) with `query_only` on, so nothing in this server
 can change it. Layout: see src/database.py in cyberjunky/home-assistant-apps (app-garminconnect).
+
+The MCP server's own database (mcp.db: FIT index and the extras, see extras.py) is attached
+read-only as schema `extra`, so the SQL tool can read both.
 """
 
 from __future__ import annotations
@@ -50,8 +53,21 @@ def _authorizer(action: int, arg1: Any, arg2: Any, db_name: Any, source: Any) ->
 
 
 class GarminDB:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, extra_path: Path | None = None):
         self.path = Path(path)
+        # The MCP server's own database (/data/mcp/mcp.db), attached read-only as schema `extra`
+        self.extra_path = Path(extra_path) if extra_path else None
+
+    @property
+    def has_extra(self) -> bool:
+        return self.extra_path is not None and self.extra_path.exists()
+
+    def daily_source(self) -> str:
+        """SQL for every daily value: the app's, plus the extras' (their metric names never overlap)."""
+        if self.has_extra:
+            return ("(SELECT metric, day, value FROM main.daily UNION ALL"
+                    " SELECT metric, day, value FROM extra.extra_daily)")
+        return "daily"
 
     @contextmanager
     def connect(self, sql_tool: bool = False, timeout_s: float = 10.0) -> Iterator[sqlite3.Connection]:
@@ -64,6 +80,8 @@ class GarminDB:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA query_only = ON")
             db.create_function("unpack", 1, _unpack_sql, deterministic=True)
+            if self.has_extra:
+                db.execute("ATTACH DATABASE ? AS extra", (f"file:{self.extra_path}?mode=ro",))
             if sql_tool:
                 deadline = time.monotonic() + timeout_s
                 db.set_authorizer(_authorizer)

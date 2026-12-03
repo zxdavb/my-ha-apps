@@ -17,7 +17,7 @@ This repository contains the following apps
 
 ![Supports amd64 Architecture][amd64-shield]
 
-_cyberjunky's Garmin Connect app (your Garmin history in a local database) plus a read-only MCP server for AI assistants; activity FIT files come from Garmin's official Personal API._
+_cyberjunky's Garmin Connect app (your Garmin history in a local database) plus a read-only MCP server for AI assistants; activity FIT files come from Garmin's official Personal API, and extras the app doesn't collect (training load balance, running tolerance, stamina, FTP history, the workout calendar, paired sensors) are fetched with its sign-in and published to Home Assistant over MQTT._
 
 Upstream: [cyberjunky/home-assistant-apps — app-garminconnect](https://github.com/cyberjunky/home-assistant-apps/tree/main/app-garminconnect)
 
