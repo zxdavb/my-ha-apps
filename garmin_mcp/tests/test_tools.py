@@ -1,3 +1,5 @@
+import datetime as dt
+import decimal
 import json
 import sqlite3
 import threading
@@ -7,7 +9,7 @@ from typing import Any
 import pytest
 from conftest import FakeGarmin
 from garmin_mcp_server import glossary
-from garmin_mcp_server.fitstore import _LAP_SUMMARY, FitStore
+from garmin_mcp_server.fitstore import _LAP_SUMMARY, FitStore, _clean, summarize
 from garmin_mcp_server.official import PersonalApi
 from garmin_mcp_server.store import GarminDB
 from garmin_mcp_server.tools import ToolError, Tools
@@ -181,6 +183,32 @@ def test_fit_fetched_once_and_kept(tools: Tools, tmp_path: Path) -> None:
     assert tools.get_activity(111)["activity_file"] == "ok"
     token_posts = [r for r in FakeGarmin.requests if r[0] == "POST"]
     assert len(token_posts) == 1 and token_posts[0][2] == "ApiKey good-key"
+
+
+def test_fit_values_are_json_safe(tools: Tools) -> None:
+    # fitparse gives localtime_into_day fields (e.g. user_profile.sleep_time) as dt.time
+    assert _clean(dt.time(22, 30)) == "22:30:00"
+    assert _clean(dt.date(2026, 12, 5)) == "2026-12-05"
+    assert _clean(dt.datetime(2026, 12, 5, 7, 0)) == "2026-12-05T07:00:00Z"
+    assert _clean((dt.time(6, 0), 1.23456, b"x")) == ["06:00:00", 1.2346, None]
+    assert _clean(decimal.Decimal("1.5")) == "1.5"
+    full = tools.get_activity_fit(
+        111, include_records=True, include_laps=True, include_events=True
+    )
+    json.dumps(full)
+
+
+def test_fit_from_a_newer_watch() -> None:
+    # A Fenix 9 Pro run with Connect IQ developer fields (Advanced R&T Pacer); its user_profile
+    # has sleep_time/wake_time, which once made every get_activity_fit fail
+    path = Path(__file__).parent / "files" / "25297091933_ACTIVITY.fit"
+    result = summarize(
+        path, include_records=True, include_laps=True, include_events=True
+    )
+    json.dumps(result)
+    assert result["user_profile"][0]["sleep_time"] == "23:30:00"
+    assert {"pTime", "DistP"} <= set(result["records"]["fields"])
+    assert result["records"]["count"] == 1295
 
 
 def test_fit_missing_and_not_configured(
