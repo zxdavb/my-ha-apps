@@ -642,7 +642,7 @@ def test_mqtt_discovery_values_and_removal(
     _, store = collected
     entities = build_entities(Sources(garmin_db, store), {}, TODAY)
     publisher = MqttPublisher(
-        "core-mosquitto", 1883, "u", "p", "0.1.3-ha5", client_factory=FakeMqtt
+        "core-mosquitto", 1883, "u", "p", "0.1.3-ha6", client_factory=FakeMqtt
     )
     publisher.start()
     client = publisher.client
