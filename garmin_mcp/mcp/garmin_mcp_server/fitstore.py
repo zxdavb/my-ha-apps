@@ -229,15 +229,21 @@ _SKIP_FIELDS = ("unknown_",)
 
 
 def _clean(value: Any) -> Any:
+    """A decoded FIT value as something json.dumps accepts."""
     if isinstance(value, dt.datetime):
         return value.isoformat() + ("" if value.tzinfo else "Z")
+    if isinstance(value, (dt.date, dt.time)):
+        # e.g. user_profile's sleep_time/wake_time (localtime_into_day) come as dt.time
+        return value.isoformat()
     if isinstance(value, (bytes, bytearray)):
         return None
-    if isinstance(value, tuple):
+    if isinstance(value, (tuple, list)):
         return [_clean(v) for v in value]
     if isinstance(value, float):
         return round(value, 4)
-    return value
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    return str(value)  # anything else fitparse may hand back
 
 
 def _empty(value: Any) -> bool:
