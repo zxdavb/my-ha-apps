@@ -1,3 +1,7 @@
+## 2.9.0-ha1
+
+- Updated upstream `workspace-mcp` from 2.8.0 to 2.9.0. Release notes: https://github.com/taylorwilsdon/google_workspace_mcp/releases
+
 ## 2.8.0-ha1
 
 - Updated upstream `workspace-mcp` from 2.6.0 to 2.8.0. Release notes: https://github.com/taylorwilsdon/google_workspace_mcp/releases
