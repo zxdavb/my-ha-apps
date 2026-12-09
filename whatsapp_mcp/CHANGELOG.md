@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-ha8
+
+- Updated whatsmeow (the WhatsApp library inside the bridge) to f9f3b1a41006 (2026-12-02), 13 commits on from 494ae5d707ac: https://github.com/tulir/whatsmeow/compare/494ae5d707ac...f9f3b1a41006
+
 ## 0.4.0-ha7
 
 - Updated upstream whatsapp-mcp-extended to 0.4.0 (commit be73e8c0f087 -> 14ac32c43c59): https://github.com/FelixIsaac/whatsapp-mcp-extended/compare/be73e8c0f0875a3a470457c19e0fbd3449329ab5...14ac32c43c59956b593c3c8837019a63defcc8b5
