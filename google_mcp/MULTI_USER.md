@@ -85,7 +85,7 @@ access and others read-only access.
 
 To split them, run a second instance with `workspace_mcp_read_only: true`,
 its own port, its own `workspace_external_url` and its own credentials
-directory. The **My Google MCP (read-only)** app (`google_mcp_ro`) is that
+directory. The **My Google MCP (alt.)** app (`google_mcp_ro`) is that
 second instance, already set up as read-only Gmail on port 8001. Then connect the read-only accounts to that instance only. In
 read-only mode the server requests only read-only scopes at sign-in, so Google
 enforces the restriction as well. Add the second instance's

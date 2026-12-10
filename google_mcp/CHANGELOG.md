@@ -1,3 +1,8 @@
+## 2.9.0-ha2
+
+- Renamed to **My Google MCP**. The app's folder in the repository is now `google_mcp`; its ID is unchanged.
+- No upstream change (`workspace-mcp` 2.9.0). Upstream release notes: https://github.com/taylorwilsdon/google_workspace_mcp/releases
+
 ## 2.9.0-ha1
 
 - Updated upstream `workspace-mcp` from 2.8.0 to 2.9.0. Release notes: https://github.com/taylorwilsdon/google_workspace_mcp/releases

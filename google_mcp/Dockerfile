@@ -14,7 +14,7 @@ ENV PATH="/opt/venv/bin:${PATH}"
 COPY rootfs /
 
 LABEL \
-    org.opencontainers.image.title="Home Assistant App: Google Workspace MCP" \
+    org.opencontainers.image.title="Home Assistant App: Google MCP" \
     org.opencontainers.image.description="Google Workspace MCP server for Home Assistant." \
     org.opencontainers.image.source="https://github.com/taylorwilsdon/google_workspace_mcp" \
     org.opencontainers.image.licenses="MIT"

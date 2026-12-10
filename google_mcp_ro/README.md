@@ -1,4 +1,4 @@
-# Home Assistant App: Google MCP (read-only)
+# Home Assistant App: Google MCP (alt.)
 
 A second instance of the [Google Workspace MCP app](../google_mcp), for spoke accounts: read-only Gmail by default, on host port 8001. The hub account stays on the main app.
 
