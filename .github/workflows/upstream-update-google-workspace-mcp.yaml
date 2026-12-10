@@ -1,4 +1,4 @@
-name: Upstream Update - google_workspace_mcp
+name: Upstream Update - google_mcp, google_mcp_ro
 
 on:
   schedule:
@@ -71,17 +71,21 @@ jobs:
 
           latest = get_json("https://pypi.org/pypi/workspace-mcp/json")["info"]["version"]
 
-          req = root / "google_workspace_mcp" / "requirements.txt"
-          current_upstream = read_first(req, r'^workspace-mcp\[disk\]==([^\s]+)$')
+          summary = ""
+          for app in ("google_mcp", "google_mcp_ro"):
+              req = root / app / "requirements.txt"
+              current_upstream = read_first(req, r'^workspace-mcp\[disk\]==([^\s]+)$')
 
-          if current_upstream != latest:
+              if current_upstream == latest:
+                  continue
+
               replace_one(
                   req,
                   r'^workspace-mcp\[disk\]==[^\s]+$',
                   f'workspace-mcp[disk]=={latest}'
               )
 
-              config = root / "google_workspace_mcp" / "config.yaml"
+              config = root / app / "config.yaml"
               current_version = read_first(config, r'^version:\s+"([^"]+)"$')
               next_version = version_for_upstream(current_version, latest)
               replace_one(
@@ -91,18 +95,19 @@ jobs:
               )
 
               add_changelog_entry(
-                  root / "google_workspace_mcp" / "CHANGELOG.md",
+                  root / app / "CHANGELOG.md",
                   next_version,
                   [
                       f"Updated upstream `workspace-mcp` from {current_upstream} to {latest}. Release notes: https://github.com/taylorwilsdon/google_workspace_mcp/releases",
                   ],
               )
 
-              summary = (
-                  f"- google_workspace_mcp upstream: {current_upstream} -> {latest}\n"
-                  f"- app version: {current_version} -> {next_version}\n"
+              summary += (
+                  f"- {app} upstream: {current_upstream} -> {latest}\n"
+                  f"- {app} app version: {current_version} -> {next_version}\n"
               )
-          else:
+
+          if not summary:
               summary = "No updates available.\n"
 
           pathlib.Path('/tmp/upstream-update-summary.txt').write_text(summary, encoding='utf-8')
@@ -124,8 +129,8 @@ jobs:
         uses: peter-evans/create-pull-request@v7
         with:
           branch: chore/upstream-google-workspace-mcp-updates
-          commit-message: "chore(google_workspace_mcp): update upstream version"
-          title: "chore(google_workspace_mcp): update upstream version"
+          commit-message: "chore(google_mcp): update upstream version"
+          title: "chore(google_mcp): update upstream version"
           body-path: /tmp/upstream-update-summary.txt
           labels: |
             dependencies
@@ -146,7 +151,7 @@ jobs:
             exit 0
           fi
 
-          allowed_regex='^google_workspace_mcp/(requirements\.txt|config\.yaml|CHANGELOG\.md)$'
+          allowed_regex='^google_mcp(_ro)?/(requirements\.txt|config\.yaml|CHANGELOG\.md)$'
           disallowed=""
 
           while IFS= read -r file; do

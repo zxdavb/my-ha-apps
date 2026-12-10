@@ -1,7 +1,9 @@
 version: 2
 updates:
   - package-ecosystem: "pip"
-    directory: "/google_workspace_mcp"
+    directories:
+      - "/google_mcp"
+      - "/google_mcp_ro"
     schedule:
       interval: weekly
       time: "06:00"

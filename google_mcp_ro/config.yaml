@@ -1,0 +1,84 @@
+# https://developers.home-assistant.io/docs/apps/configuration#app-configuration
+name: My Google MCP (read-only)
+version: "2.9.0-ha1"
+slug: google_ws_mcp_alt
+description: Second Google Workspace MCP instance, read-only Gmail for spoke accounts
+url: "https://github.com/taylorwilsdon/google_workspace_mcp"
+arch:
+  - amd64
+init: false
+apparmor: false
+map:
+  - share:rw
+ports:
+  8000/tcp: 8001
+options:
+  google_oauth_client_id: ""
+  google_oauth_client_secret: ""
+  workspace_external_url: "https://hass.example.com"
+  authentication:
+    oauthlib_insecure_transport: false
+    google_client_secret_path: ""
+    user_google_email: ""
+    single_user: false
+  credential_store:
+    workspace_mcp_credentials_dir: "/data/google_workspace_credentials"
+  server:
+    workspace_mcp_base_uri: "http://localhost"
+    workspace_mcp_host: "0.0.0.0"
+    workspace_mcp_port: 8000
+    workspace_mcp_transport: "streamable-http"
+    workspace_mcp_session_idle_timeout: 3660
+  tool_selection:
+    workspace_mcp_tools: "gmail"
+    workspace_mcp_tool_tier: "extended"
+    workspace_mcp_read_only: true
+    workspace_mcp_permissions: ""
+  oauth21:
+    mcp_enable_oauth21: true
+    workspace_mcp_stateless_mode: false
+    external_oauth21_provider: false
+    workspace_mcp_oauth_proxy_storage_backend: "disk"
+    workspace_mcp_oauth_proxy_disk_directory: "/data/google_workspace_credentials/oauth-proxy"
+    fastmcp_server_auth_google_jwt_signing_key: ""
+    google_oauth_redirect_uri: ""
+    oauth_custom_redirect_uris: ""
+    oauth_allowed_origins: ""
+    workspace_mcp_allowed_client_redirect_uris: "https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback"
+  local_files:
+    allowed_file_dirs: "/share"
+schema:
+  google_oauth_client_id: "str"
+  google_oauth_client_secret: "password?"
+  workspace_external_url: "str?"
+  authentication:
+    oauthlib_insecure_transport: "bool"
+    google_client_secret_path: "str?"
+    user_google_email: "str?"
+    single_user: "bool"
+  credential_store:
+    workspace_mcp_credentials_dir: "str?"
+  server:
+    workspace_mcp_base_uri: "str?"
+    workspace_mcp_host: "str"
+    workspace_mcp_port: "int"
+    workspace_mcp_transport: "list(stdio|streamable-http)"
+    workspace_mcp_session_idle_timeout: "int(0,)?"
+  tool_selection:
+    workspace_mcp_tools: "str?"
+    workspace_mcp_tool_tier: "list(core|extended|complete)"
+    workspace_mcp_read_only: "bool"
+    workspace_mcp_permissions: "str?"
+  oauth21:
+    mcp_enable_oauth21: "bool"
+    workspace_mcp_stateless_mode: "bool"
+    external_oauth21_provider: "bool"
+    workspace_mcp_oauth_proxy_storage_backend: "list(memory|disk|valkey)"
+    workspace_mcp_oauth_proxy_disk_directory: "str?"
+    fastmcp_server_auth_google_jwt_signing_key: "password?"
+    google_oauth_redirect_uri: "str?"
+    oauth_custom_redirect_uris: "str?"
+    oauth_allowed_origins: "str?"
+    workspace_mcp_allowed_client_redirect_uris: "str?"
+  local_files:
+    allowed_file_dirs: "str?"
