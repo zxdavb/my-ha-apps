@@ -1,0 +1,109 @@
+configuration:
+  google_oauth_client_id:
+    name: Google OAuth Client ID
+    description: OAuth client ID from Google Cloud.
+  google_oauth_client_secret:
+    name: Google OAuth Client Secret
+    description: Optional client secret for confidential clients.
+  workspace_external_url:
+    name: External URL
+    description: Optional public URL used in OAuth flows.
+  authentication:
+    name: Authentication
+    description: OAuth credentials and authentication behavior.
+    fields:
+      oauthlib_insecure_transport:
+        name: Allow insecure OAuth transport
+        description: Enable only for local development over HTTP.
+      google_client_secret_path:
+        name: Client Secret File Path
+        description: Optional path to a Google OAuth client secret file.
+      user_google_email:
+        name: User Google Email
+        description: Optional account to scope operations to a specific user.
+      single_user:
+        name: Single-User Mode
+        description: Run in single-user mode (legacy auth flow).
+  credential_store:
+    name: Credential Store
+    description: Credential persistence settings.
+    fields:
+      workspace_mcp_credentials_dir:
+        name: Credentials Directory
+        description: Directory used to store credentials.
+  server:
+    name: Server
+    description: Listener and transport settings.
+    fields:
+      workspace_mcp_base_uri:
+        name: Base URI
+        description: Base server URI without port.
+      workspace_mcp_host:
+        name: Host
+        description: Host interface for the MCP server.
+      workspace_mcp_port:
+        name: Port
+        description: Port used by the MCP HTTP server.
+      workspace_mcp_transport:
+        name: Transport
+        description: MCP transport mode.
+      workspace_mcp_session_idle_timeout:
+        name: Session Idle Timeout
+        description: Seconds before an idle HTTP session is closed (0 defers to FastMCP, which never expires sessions).
+  tool_selection:
+    name: Tool Selection
+    description: Tool filtering and permissions.
+    fields:
+      workspace_mcp_tools:
+        name: Tools
+        description: Comma-separated service list, for example gmail,drive,calendar.
+      workspace_mcp_tool_tier:
+        name: Tool Tier
+        description: Choose core, extended, or complete.
+      workspace_mcp_read_only:
+        name: Read-only mode
+        description: Restrict operations to read-only actions.
+      workspace_mcp_permissions:
+        name: Permissions
+        description: Permission list, for example gmail:organize drive:readonly.
+  oauth21:
+    name: OAuth 2.1 and Multi-User
+    description: OAuth 2.1 behavior and provider settings.
+    fields:
+      mcp_enable_oauth21:
+        name: Enable OAuth 2.1
+        description: Enable OAuth 2.1 multi-user support.
+      workspace_mcp_stateless_mode:
+        name: Enable Stateless Mode
+        description: Run in stateless mode (requires OAuth 2.1).
+      external_oauth21_provider:
+        name: External OAuth 2.1 Provider
+        description: Use an external OAuth 2.1 provider.
+      workspace_mcp_oauth_proxy_storage_backend:
+        name: OAuth Proxy Storage Backend
+        description: Storage backend for OAuth state.
+      workspace_mcp_oauth_proxy_disk_directory:
+        name: OAuth Proxy Disk Directory
+        description: Directory used when OAuth proxy storage backend is disk.
+      fastmcp_server_auth_google_jwt_signing_key:
+        name: JWT Signing Key
+        description: Optional key used by OAuth proxy encryption.
+      google_oauth_redirect_uri:
+        name: OAuth Redirect URI
+        description: Optional redirect URI override.
+      oauth_custom_redirect_uris:
+        name: Custom Redirect URIs
+        description: Optional comma-separated custom redirect URIs.
+      oauth_allowed_origins:
+        name: Allowed Origins
+        description: Optional comma-separated list of CORS origins.
+      workspace_mcp_allowed_client_redirect_uris:
+        name: Allowed Client Redirect URIs
+        description: Optional allowlist for dynamic client redirect URIs.
+  local_files:
+    name: Local Files
+    description: Local file access controls.
+    fields:
+      allowed_file_dirs:
+        name: Allowed File Directories
+        description: Comma-separated allowed directories for disk tools.

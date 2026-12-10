@@ -21,11 +21,19 @@ _cyberjunky's Garmin Connect app (your Garmin history in a local database) plus 
 
 Upstream: [cyberjunky/home-assistant-apps — app-garminconnect](https://github.com/cyberjunky/home-assistant-apps/tree/main/app-garminconnect)
 
-### [Google Workspace MCP](./google_workspace_mcp)
+### [Google Workspace MCP](./google_mcp)
 
 ![Supports amd64 Architecture][amd64-shield]
 
 _Google Workspace MCP server app based on the upstream project by taylorwilsdon._
+
+Upstream: [taylorwilsdon/google_workspace_mcp](https://github.com/taylorwilsdon/google_workspace_mcp)
+
+### [Google MCP (read-only)](./google_mcp_ro)
+
+![Supports amd64 Architecture][amd64-shield]
+
+_A second instance of the Google Workspace MCP app, for spoke accounts: read-only Gmail by default._
 
 Upstream: [taylorwilsdon/google_workspace_mcp](https://github.com/taylorwilsdon/google_workspace_mcp)
 

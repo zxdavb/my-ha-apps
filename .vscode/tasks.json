@@ -68,7 +68,8 @@
       "description": "Name of app (to add your app to this list, please edit .vscode/tasks.json)",
       "options": [
         "garmin_mcp",
-        "google_workspace_mcp",
+        "google_mcp",
+        "google_mcp_ro",
         "rustdesk-server",
         "guacamole",
         "whatsapp_mcp"
