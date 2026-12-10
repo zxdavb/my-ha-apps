@@ -1,4 +1,4 @@
-# Home Assistant App: Google Workspace MCP
+# Home Assistant App: Google MCP
 
 ## What this app does
 

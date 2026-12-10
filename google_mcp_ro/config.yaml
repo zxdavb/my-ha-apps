@@ -1,6 +1,6 @@
 # https://developers.home-assistant.io/docs/apps/configuration#app-configuration
-name: My Google MCP (read-only)
-version: "2.9.0-ha1"
+name: My Google MCP (alt.)
+version: "2.9.0-ha2"
 slug: google_ws_mcp_alt
 description: Second Google Workspace MCP instance, read-only Gmail for spoke accounts
 url: "https://github.com/taylorwilsdon/google_workspace_mcp"

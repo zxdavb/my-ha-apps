@@ -84,7 +84,7 @@ to individual accounts. A single instance cannot give one mailbox read/write
 access and others read-only access.
 
 This app is that second instance: the hub account stays on
-**My Google Workspace MCP** (`google_mcp`) and the spoke accounts connect
+**My Google MCP** (`google_mcp`) and the spoke accounts connect
 here. Give it its own `workspace_external_url` (its data directory, and so
 its credentials, are already separate). Then connect the read-only accounts to that instance only. In
 read-only mode the server requests only read-only scopes at sign-in, so Google

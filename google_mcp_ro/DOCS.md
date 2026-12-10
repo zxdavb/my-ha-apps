@@ -1,10 +1,10 @@
-# Home Assistant App: Google MCP (read-only)
+# Home Assistant App: Google MCP (alt.)
 
 ## What this app does
 
 Runs the upstream [Google Workspace MCP server](https://github.com/taylorwilsdon/google_workspace_mcp) inside Home Assistant as an app.
 
-This is a second instance of the **My Google Workspace MCP** app, for *spoke* accounts. The *hub* account stays on the main app, which can be read-write. By default this one exposes only Gmail, read-only, on host port 8001. Add `calendar` or `tasks` to `tool_selection.workspace_mcp_tools` to expose more, or turn off `tool_selection.workspace_mcp_read_only` to make it read-write.
+This is a second instance of the **My Google MCP** app, for *spoke* accounts. The *hub* account stays on the main app, which can be read-write. By default this one exposes only Gmail, read-only, on host port 8001. Add `calendar` or `tasks` to `tool_selection.workspace_mcp_tools` to expose more, or turn off `tool_selection.workspace_mcp_read_only` to make it read-write.
 
 ## Required setup
 
