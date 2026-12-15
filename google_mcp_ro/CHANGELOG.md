@@ -1,3 +1,7 @@
+## 2.10.2-ha1
+
+- Updated upstream `workspace-mcp` from 2.9.0 to 2.10.2. Release notes: https://github.com/taylorwilsdon/google_workspace_mcp/releases
+
 ## 2.9.0-ha2
 
 - Renamed to **My Google MCP (alt.)**.
