@@ -25,7 +25,7 @@ jobs:
         # other workflows, so Lint/Builder would not run on the PR and the
         # merge to main would not be built. A GitHub App token avoids that.
         id: app-token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ vars.UPDATE_BOT_APP_ID }}
           private-key: ${{ secrets.UPDATE_BOT_PRIVATE_KEY }}
