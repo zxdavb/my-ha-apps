@@ -88,3 +88,28 @@ jobs:
       app: ${{ matrix.app }}
       publish: ${{ github.event_name == 'push' }}
     secrets: inherit
+
+  builder-required:
+    # One stable check name for the main-branch ruleset to require: the
+    # build jobs are named per app, and are skipped when no app changed.
+    name: Builder (required)
+    runs-on: ubuntu-latest
+    needs:
+      - init
+      - build-app
+    if: ${{ always() }}
+    steps:
+      - name: Enforce builder workflow result
+        run: |
+          echo "init result: ${{ needs.init.result }}"
+          echo "build-app result: ${{ needs.build-app.result }}"
+
+          if [[ "${{ needs.init.result }}" != "success" ]]; then
+            echo "Initialize builds failed or was cancelled"
+            exit 1
+          fi
+
+          if [[ "${{ needs.build-app.result }}" != "success" && "${{ needs.build-app.result }}" != "skipped" ]]; then
+            echo "One or more app builds failed or were cancelled"
+            exit 1
+          fi
