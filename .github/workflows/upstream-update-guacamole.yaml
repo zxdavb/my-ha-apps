@@ -17,6 +17,8 @@ jobs:
   update:
     name: Check Guacamole upstream image
     runs-on: ubuntu-latest
+    # Holds vars.UPDATE_BOT_APP_ID and secrets.UPDATE_BOT_PRIVATE_KEY.
+    environment: GitHub App for My-HA-Apps
     steps:
       - name: Get a token for the update bot (GitHub App)
         # PRs and merges made with the built-in GITHUB_TOKEN never trigger
