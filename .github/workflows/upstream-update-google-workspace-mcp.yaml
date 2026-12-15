@@ -18,6 +18,16 @@ jobs:
     name: Check Workspace MCP upstream release
     runs-on: ubuntu-latest
     steps:
+      - name: Get a token for the update bot (GitHub App)
+        # PRs and merges made with the built-in GITHUB_TOKEN never trigger
+        # other workflows, so Lint/Builder would not run on the PR and the
+        # merge to main would not be built. A GitHub App token avoids that.
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.UPDATE_BOT_APP_ID }}
+          private-key: ${{ secrets.UPDATE_BOT_PRIVATE_KEY }}
+
       - name: Check out repository
         uses: actions/checkout@v6.0.2
 
@@ -128,6 +138,7 @@ jobs:
         id: cpr
         uses: peter-evans/create-pull-request@v7
         with:
+          token: ${{ steps.app-token.outputs.token }}
           branch: chore/upstream-google-workspace-mcp-updates
           commit-message: "chore(google_mcp): update upstream version"
           title: "chore(google_mcp): update upstream version"
@@ -145,7 +156,7 @@ jobs:
           pr_number="${{ steps.cpr.outputs.pull-request-number }}"
           author="$(gh pr view "$pr_number" --json author -q '.author.login')"
 
-          if [ "$author" != "app/github-actions" ] && [ "$author" != "github-actions[bot]" ]; then
+          if [ "$author" != "app/${{ steps.app-token.outputs.app-slug }}" ]; then
             echo "safe=false" >> "$GITHUB_OUTPUT"
             echo "Refusing auto-merge: PR author is $author"
             exit 0
@@ -172,8 +183,8 @@ jobs:
       - name: Enable PR auto-merge
         if: steps.updater.outputs.changed == 'true' && steps.safety.outputs.safe == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           if ! gh pr merge "${{ steps.cpr.outputs.pull-request-number }}" --auto --squash; then
-            echo "Auto-merge could not be enabled. Ensure repository auto-merge is enabled and branch protections are configured."
+            echo "Auto-merge could not be enabled. Ensure repository auto-merge is enabled and the main-branch ruleset requires Lint (required) and Builder (required)."
           fi
