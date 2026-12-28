@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-ha10
+
+- Updated whatsmeow (the WhatsApp library inside the bridge) to 64f7de68a738 (2026-12-22), 7 commits on from 46e3a362c919: https://github.com/tulir/whatsmeow/compare/46e3a362c919...64f7de68a738
+
 ## 0.4.0-ha9
 
 - Updated whatsmeow (the WhatsApp library inside the bridge) to 46e3a362c919 (2026-12-14), 3 commits on from f9f3b1a41006: https://github.com/tulir/whatsmeow/compare/f9f3b1a41006...46e3a362c919
